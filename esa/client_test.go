@@ -6,14 +6,15 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func TestSearchByCategory(t *testing.T) {
@@ -123,11 +124,11 @@ func TestSearchPosts(t *testing.T) {
 }
 
 func TestSearchPostsValidation(t *testing.T) {
-	client := NewClient("example-team", "dummy-token")
+	client := noRequestClient(t)
 	tests := []SearchPostsInput{
 		{Page: -1},
 		{PerPage: -1},
-		{PerPage: MaxSearchPerPage + 1},
+		{PerPage: 101},
 	}
 	for _, input := range tests {
 		if _, err := client.SearchPosts(context.Background(), input); err == nil {
@@ -164,7 +165,7 @@ func TestGetPost(t *testing.T) {
 	})
 
 	t.Run("invalid number", func(t *testing.T) {
-		client := NewClient("example-team", "dummy-token")
+		client := noRequestClient(t)
 		for _, number := range []int{0, -1} {
 			if _, err := client.GetPost(context.Background(), number); err == nil {
 				t.Errorf("GetPost(%d): want error", number)
@@ -485,8 +486,14 @@ func TestWriteRequestMetadata(t *testing.T) {
 	}
 }
 
+func TestCreatePostRequiresName(t *testing.T) {
+	if _, err := noRequestClient(t).CreatePost(t.Context(), CreatePostInput{BodyMD: "body"}); err == nil {
+		t.Error("CreatePost accepted an empty name")
+	}
+}
+
 func TestUpdatePostNameValidation(t *testing.T) {
-	client := NewClient("example-team", "dummy-token")
+	client := noRequestClient(t)
 	for _, input := range []UpdatePostNameInput{{PostNumber: 1}, {Name: "title"}} {
 		if _, err := client.UpdatePostName(context.Background(), input); err == nil {
 			t.Errorf("UpdatePostName(%+v): want error", input)
@@ -504,7 +511,8 @@ func TestUpdateTagsRequestContract(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var payload map[string]any
 		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
-			t.Fatal(err)
+			t.Error(err)
+			return
 		}
 		requests = append(requests, struct {
 			method string
@@ -626,14 +634,7 @@ func TestUpdateTagsErrors(t *testing.T) {
 }
 
 func TestWriteOperationsRejectInvalidPostNumbers(t *testing.T) {
-	requests := 0
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		requests++
-		t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
-	}))
-	defer srv.Close()
-
-	client := testClient(srv)
+	client := noRequestClient(t)
 	for _, number := range []int{0, -1} {
 		tests := []struct {
 			name string
@@ -674,9 +675,6 @@ func TestWriteOperationsRejectInvalidPostNumbers(t *testing.T) {
 			}
 		}
 	}
-	if requests != 0 {
-		t.Fatalf("request count = %d, want 0", requests)
-	}
 }
 
 func TestDetectContentType(t *testing.T) {
@@ -694,100 +692,132 @@ func TestDetectContentType(t *testing.T) {
 }
 
 func TestUploadFile(t *testing.T) {
-	tests := []struct {
-		name     string
-		fileName string
-		content  string
-		wantType string
+	const content = "file\x00data"
+	const attachmentURL = "https://cdn.example.invalid/attachment"
+	for _, tt := range []struct {
+		name                       string
+		fileName, wantType         string
+		policyStatus, uploadStatus int
+		wantErrStatus              int
 	}{
-		{name: "image", fileName: "image.PNG", content: "image-data", wantType: "image/png"},
-		{name: "video", fileName: "video.MOV", content: "video-data", wantType: "video/quicktime"},
-	}
-
-	for _, tt := range tests {
+		{"image", "image.PNG", "image/png", 200, 201, 0},
+		{"video", "video.MOV", "video/quicktime", 200, 200, 0},
+		{"no content", "image.PNG", "image/png", 299, 204, 0},
+		{"pending upload", "image.PNG", "image/png", 200, 202, 202},
+		{"upload denied", "image.PNG", "image/png", 200, 403, 403},
+		{"policy rejected", "image.PNG", "image/png", 300, 0, 300},
+	} {
 		t.Run(tt.name, func(t *testing.T) {
-			var policyType string
-			var uploadContentType string
-			var uploadedFile *multipart.FileHeader
-			var srv *httptest.Server
-			srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				switch r.URL.Path {
-				case "/teams/example-team/attachments/policies":
-					var payload struct {
-						Type string `json:"type"`
-					}
-					if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
-						t.Error(err)
-					}
-					policyType = payload.Type
-					_, _ = io.WriteString(w, `{"attachment":{"endpoint":"`+srv.URL+`/upload?signature=upload-secret","url":"https://cdn.example.invalid/attachment"},"form":{"policy":"form-value"}}`)
-				case "/upload":
-					uploadContentType = r.Header.Get("Content-Type")
-					if err := r.ParseMultipartForm(1 << 20); err != nil {
-						t.Error(err)
-						return
-					}
-					f, fh, err := r.FormFile("file")
-					if err != nil {
-						t.Error(err)
-						return
-					}
-					if f != nil {
-						_ = f.Close()
-					}
-					uploadedFile = fh
-					w.WriteHeader(http.StatusCreated)
-				default:
-					http.NotFound(w, r)
+			var uploads atomic.Int32
+			storage := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				uploads.Add(1)
+				if tt.uploadStatus == 0 {
+					t.Error("upload attempted after failed policy request")
+					return
 				}
+				if r.Method != http.MethodPost || r.RequestURI != "/upload?signature=test" {
+					t.Error("unexpected storage request")
+				}
+				if r.Header.Values("Authorization") != nil {
+					t.Error("esa Authorization forwarded to storage")
+				}
+				if !strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/form-data; boundary=") {
+					t.Error("missing multipart boundary")
+				}
+				file, header, err := r.FormFile("file")
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				defer file.Close()
+				data, err := io.ReadAll(file)
+				if err != nil || header.Filename != tt.fileName || string(data) != content || r.PostFormValue("policy") != "form-value" {
+					t.Errorf("unexpected multipart upload for %q: %v", header.Filename, err)
+				}
+				w.WriteHeader(tt.uploadStatus)
+			}))
+			defer storage.Close()
+
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodPost || r.URL.Path != "/teams/example-team/attachments/policies" ||
+					r.Header.Get("Authorization") != "Bearer dummy-token" {
+					t.Error("unexpected upload policy request")
+				}
+				var payload struct {
+					Name, Type string
+					Size       int
+				}
+				if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+					t.Error(err)
+				}
+				if payload.Name != tt.fileName || payload.Type != tt.wantType || payload.Size != len(content) {
+					t.Errorf("unexpected policy payload: %+v", payload)
+				}
+				// Even a usable endpoint in a failed response must be ignored.
+				w.WriteHeader(tt.policyStatus)
+				fmt.Fprintf(w, `{"attachment":{"endpoint":"%s/upload?signature=test","url":"%s"},"form":{"policy":"form-value"}}`, storage.URL, attachmentURL)
 			}))
 			defer srv.Close()
 
 			filePath := filepath.Join(t.TempDir(), tt.fileName)
-			if err := os.WriteFile(filePath, []byte(tt.content), 0600); err != nil {
+			if err := os.WriteFile(filePath, []byte(content), 0600); err != nil {
 				t.Fatal(err)
 			}
-			gotURL, err := testClient(srv).UploadFile(context.Background(), filePath)
-			if err != nil {
-				t.Fatalf("UploadFile: %v", err)
+			gotURL, err := testClient(srv).UploadFile(t.Context(), filePath)
+			if tt.uploadStatus != 0 && uploads.Load() != 1 {
+				t.Errorf("uploads = %d, want 1", uploads.Load())
 			}
-			if gotURL != "https://cdn.example.invalid/attachment" {
-				t.Errorf("URL = %q", gotURL)
+			if tt.wantErrStatus != 0 {
+				if err == nil || gotURL != "" || !strings.Contains(err.Error(), fmt.Sprintf("status %d", tt.wantErrStatus)) {
+					t.Fatalf("UploadFile = %q, %v, want empty URL and status %d", gotURL, err, tt.wantErrStatus)
+				}
+				if strings.Contains(err.Error(), "signature=test") {
+					t.Error("error exposed upload signature")
+				}
+				return
 			}
-			if policyType != tt.wantType {
-				t.Errorf("policy type = %q, want %q", policyType, tt.wantType)
-			}
-			if uploadContentType == "" || !strings.HasPrefix(uploadContentType, "multipart/form-data; boundary=") {
-				t.Errorf("upload Content-Type = %q", uploadContentType)
-			}
-			if uploadedFile == nil || uploadedFile.Filename != tt.fileName {
-				t.Fatalf("uploaded file = %#v", uploadedFile)
+			if err != nil || gotURL != attachmentURL {
+				t.Fatalf("UploadFile = %q, %v, want %q, nil", gotURL, err, attachmentURL)
 			}
 		})
 	}
 }
 
-func TestUploadFileRejectsTooLarge(t *testing.T) {
+func TestUploadFileSizeLimit(t *testing.T) {
+	const limit = 50 << 20
 	filePath := filepath.Join(t.TempDir(), "huge.bin")
-	f, err := os.Create(filePath)
-	if err != nil {
+	if err := os.WriteFile(filePath, nil, 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.Truncate(MaxUploadFileSize + 1); err != nil {
-		_ = f.Close()
-		t.Fatal(err)
-	}
-	if err := f.Close(); err != nil {
+	if err := os.Truncate(filePath, limit); err != nil {
 		t.Fatal(err)
 	}
 
-	_, err = NewClient("example-team", "dummy-token").UploadFile(context.Background(), filePath)
+	// Stop at the policy request to avoid buffering a 50 MiB upload.
+	var policies atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		policies.Add(1)
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	defer srv.Close()
+	client := testClient(srv)
+	if _, err := client.UploadFile(t.Context(), filePath); err == nil || !strings.Contains(err.Error(), "status 403") {
+		t.Fatalf("file at limit should reach policy request, got %v", err)
+	}
+
+	if err := os.Truncate(filePath, limit+1); err != nil {
+		t.Fatal(err)
+	}
+	_, err := client.UploadFile(t.Context(), filePath)
 	var fileErr *FileTooLargeError
 	if !errors.As(err, &fileErr) {
 		t.Fatalf("UploadFile error = %v, want *FileTooLargeError", err)
 	}
-	if fileErr.Path != filePath || fileErr.Size != MaxUploadFileSize+1 || fileErr.Max != MaxUploadFileSize {
+	if fileErr.Path != filePath || fileErr.Size != limit+1 || fileErr.Max != limit {
 		t.Fatalf("FileTooLargeError = %+v", fileErr)
+	}
+	if got := policies.Load(); got != 1 {
+		t.Errorf("policy requests = %d, want 1 for the file at the limit only", got)
 	}
 }
 
@@ -805,6 +835,9 @@ func TestTeamNameAndOptions(t *testing.T) {
 	}
 
 	defaultBase := NewClient("example-team", "dummy-token", WithBaseURL(""))
+	if defaultBase.client.Timeout != 60*time.Second {
+		t.Errorf("default timeout = %v, want 60s", defaultBase.client.Timeout)
+	}
 	if defaultBase.baseURL != defaultBaseURL {
 		t.Errorf("empty baseURL option changed base URL to %q", defaultBase.baseURL)
 	}
@@ -896,13 +929,13 @@ func TestListRevisions(t *testing.T) {
 	})
 
 	t.Run("invalid input", func(t *testing.T) {
-		client := NewClient("example-team", "dummy-token")
+		client := noRequestClient(t)
 		inputs := []ListRevisionsInput{
 			{PostNumber: 0},
 			{PostNumber: -1},
 			{PostNumber: 42, Page: -1},
 			{PostNumber: 42, PerPage: -1},
-			{PostNumber: 42, PerPage: MaxSearchPerPage + 1},
+			{PostNumber: 42, PerPage: 101},
 		}
 		for _, input := range inputs {
 			if _, err := client.ListRevisions(context.Background(), input); err == nil {
@@ -958,7 +991,7 @@ func TestGetRevision(t *testing.T) {
 	})
 
 	t.Run("invalid input", func(t *testing.T) {
-		client := NewClient("example-team", "dummy-token")
+		client := noRequestClient(t)
 		inputs := []GetRevisionInput{
 			{PostNumber: 0, RevisionNumber: 1},
 			{PostNumber: 42, RevisionNumber: 0},
@@ -1025,7 +1058,7 @@ func TestCompareRevisions(t *testing.T) {
 	})
 
 	t.Run("invalid input", func(t *testing.T) {
-		client := NewClient("example-team", "dummy-token")
+		client := noRequestClient(t)
 		inputs := []CompareRevisionsInput{
 			{PostNumber: 0, FromRevisionNumber: 1, ToRevisionNumber: 2},
 			{PostNumber: 42, FromRevisionNumber: 0, ToRevisionNumber: 2},
@@ -1113,7 +1146,7 @@ func TestRollbackRevision(t *testing.T) {
 	})
 
 	t.Run("invalid input", func(t *testing.T) {
-		client := NewClient("example-team", "dummy-token")
+		client := noRequestClient(t)
 		inputs := []RollbackRevisionInput{
 			{PostNumber: 0, RevisionNumber: 1},
 			{PostNumber: 42, RevisionNumber: 0},
@@ -1159,6 +1192,16 @@ func TestRollbackRevision(t *testing.T) {
 			})
 		}
 	})
+}
+
+// A network error must not make a missing validation look like a pass.
+func noRequestClient(t *testing.T) *Client {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Errorf("invalid input triggered %s %s", r.Method, r.URL.Path)
+	}))
+	t.Cleanup(srv.Close)
+	return testClient(srv)
 }
 
 func testClient(srv *httptest.Server) *Client {
