@@ -12,6 +12,12 @@ esa.io の REST client とラクガキ帳（scratchpad）のロジック、記�
 
 設計方針は [`docs/design-guidelines.md`](docs/design-guidelines.md)、scratchpad の仕様は [`docs/scratchpad-spec.md`](docs/scratchpad-spec.md)、記法ルールの仕様は [`docs/textstyle-spec.md`](docs/textstyle-spec.md) にまとめています。
 
+## 記事を読み取って更新するとき
+
+`SearchByCategory` が `esa.ErrNotFound` を返すのは、`total_count` が 0 で `posts` が空の配列のときだけです。検索結果が欠けている場合や件数と矛盾する場合は別のエラーを返します。`errors.Is(err, esa.ErrNotFound)` で新規作成の要否を判定し、それ以外のエラーでは処理を中断してください。
+
+`GetPost`、`SearchByCategory`、`SearchPosts` とリビジョンの取得では、`body_md` が空文字列の記事を読み取れます。フィールドの欠落や `null` は既存の本文を消さないようにエラーにします。書き込み後に通信が切れた場合や応答が壊れている場合、サーバー側ではすでに変更が反映されている可能性があります。再送前に記事の状態を確認してください。
+
 ## Revision API について（beta）
 
 `esa.Client` の `ListRevisions` / `GetRevision` / `CompareRevisions` / `RollbackRevision` が叩く esa.io の Revision API は beta 公開で、[公式の API ドキュメント](https://docs.esa.io/posts/102) には未記載です。一次情報は [esa-ruby の README](https://github.com/esaio/esa-ruby) と [esa-mcp-server #338](https://github.com/esaio/esa-mcp-server/pull/338) の API 定義で、仕様は予告なく変わる可能性があります。

@@ -28,7 +28,7 @@ func checkWriteRequest(t *testing.T, method, path string, wantPost map[string]an
 		if want := map[string]any{"post": wantPost}; !reflect.DeepEqual(got, want) {
 			t.Errorf("request body = %#v, want %#v", got, want)
 		}
-		_, _ = io.WriteString(w, `{"number":42}`)
+		_, _ = io.WriteString(w, `{"number":42,"revision_number":6}`)
 	}))
 	_, err := write(testClient(srv))
 	srv.Close()

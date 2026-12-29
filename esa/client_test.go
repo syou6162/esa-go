@@ -103,7 +103,7 @@ func TestSearchPosts(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotQuery = r.URL.Query()
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"posts":[{"number":7}],"total_count":1,"page":1,"per_page":20}`))
+		_, _ = w.Write([]byte(`{"posts":[{"number":7,"body_md":"sample"}],"total_count":1,"page":1,"per_page":20}`))
 	}))
 	defer srv.Close()
 
@@ -145,7 +145,7 @@ func TestGetPost(t *testing.T) {
 			gotMethod = r.Method
 			gotPath = r.URL.Path
 			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"number":99,"name":"example title"}`))
+			_, _ = w.Write([]byte(`{"number":99,"name":"example title","body_md":""}`))
 		}))
 		defer srv.Close()
 
