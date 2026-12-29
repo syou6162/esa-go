@@ -54,6 +54,12 @@ esa-go は全部入りの `Client` interface を export しません。利用側
 
 HTTP client のテストでは `httptest.Server` を使い、method、path、query、header、payload、response の decode を通信層のテストとして検証します。利用側アプリケーションの workflow テストは、role interface の spy を使って HTTP の詳細から分離します。
 
+## esa の実装とテストの配置
+
+記事の取得・更新は [post.go](../esa/post.go)、検索は [search.go](../esa/search.go)、履歴は [revision.go](../esa/revision.go)、添付は [upload.go](../esa/upload.go) から読めます。操作に固有の入力型や interface は関連する処理と同じファイルに置きます。共通の HTTP 処理は [client.go](../esa/client.go)、エラーの組み立ては [errors.go](../esa/errors.go)、表示時のマスキングは [redact.go](../esa/redact.go) で扱います。
+
+機能ごとのテストは対応する `*_test.go` に置きます。複数の操作を比較する場合は [http_contract_test.go](../esa/http_contract_test.go) や [write_contract_test.go](../esa/write_contract_test.go) で、操作による違いが分かるようにします。
+
 ## package の責務を分ける
 
 ### `esa` package
