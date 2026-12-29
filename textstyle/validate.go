@@ -63,7 +63,7 @@ func ValidateFullWidthParentheses(text string) []string {
 // ValidateLeadingMiddleDot reports a middle dot at the beginning of a line. A
 // middle dot inside a line is a normal Japanese delimiter.
 func ValidateLeadingMiddleDot(text string) []string {
-	for _, line := range strings.Split(text, "\n") {
+	for line := range strings.SplitSeq(text, "\n") {
 		if strings.HasPrefix(strings.TrimLeftFunc(line, unicode.IsSpace), "・") {
 			return []string{"行頭の中黒(・)は使用できません。マークダウンリスト記法(- )を使ってください"}
 		}

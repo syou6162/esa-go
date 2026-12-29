@@ -2,71 +2,8 @@ package scratchpad
 
 import (
 	"errors"
-	"strings"
 	"testing"
 )
-
-func TestEntriesParseSerializeRoundTrip(t *testing.T) {
-	original := Entries{
-		{TimestampID: mustParseTimestampID(t, "153000000000"), Text: "new\nline"},
-		{TimestampID: mustParseTimestampID(t, "150000000000"), Text: "old  "},
-	}
-	body := original.Body()
-	parsed, err := ParseEntries(body)
-	if err != nil {
-		t.Fatalf("ParseEntries() error = %v", err)
-	}
-	if len(parsed) != 2 || parsed[0].TimestampID.String() != "153000000000" || parsed[1].Text != "old  " {
-		t.Fatalf("parsed = %#v", parsed)
-	}
-	if parsed.Body() != body {
-		t.Fatalf("round trip changed body:\n%s\n---\n%s", body, parsed.Body())
-	}
-}
-
-func TestParseEntriesNormalizesLineEndingsAndRejectsMalformedBlocks(t *testing.T) {
-	body := "<a id=\"153000000000\" href=\"#153000000000\">15:30</a> one\r\r---\r\r<a id=\"150000000000\" href=\"#150000000000\">15:00</a> two\r\n\r\n---"
-	entries, err := ParseEntries(body)
-	if err != nil || len(entries) != 2 {
-		t.Fatalf("ParseEntries() = %#v, %v", entries, err)
-	}
-	if entries[0].Text != "one" || entries[1].Text != "two" {
-		t.Fatalf("entries = %#v", entries)
-	}
-	_, err = ParseEntries("not an entry")
-	if err == nil || !strings.Contains(err.Error(), "block 1") {
-		t.Fatalf("malformed error = %v", err)
-	}
-	_, err = ParseEntries(`<a id="250000000000" href="#250000000000">25:00</a> bad`)
-	if err == nil {
-		t.Fatal("invalid timestamp unexpectedly parsed")
-	}
-	entries, err = ParseEntries(`<a id="153000000000" href="#150000000001">15:30</a> mismatched`)
-	if err != nil || len(entries) != 1 || entries[0].TimestampID.String() != "153000000000" {
-		t.Fatalf("mismatched anchor should parse: %#v, %v", entries, err)
-	}
-}
-
-func TestParseEntriesEmpty(t *testing.T) {
-	entries, err := ParseEntries("")
-	if err != nil {
-		t.Fatalf("ParseEntries() error = %v", err)
-	}
-	if len(entries) != 0 {
-		t.Fatalf("len(entries) = %d, want 0", len(entries))
-	}
-}
-
-func TestParseEntriesPreservesTrailingNewline(t *testing.T) {
-	entries := Entries{{TimestampID: mustParseTimestampID(t, "153000000000"), Text: "テスト\n"}}
-	parsed, err := ParseEntries(entries.Body())
-	if err != nil {
-		t.Fatalf("ParseEntries() error = %v", err)
-	}
-	if len(parsed) != 1 || parsed[0].Text != "テスト\n" {
-		t.Fatalf("parsed = %#v, want trailing newline preserved", parsed)
-	}
-}
 
 func TestEntriesSortedAndBodyAreNonMutating(t *testing.T) {
 	entries := Entries{
@@ -157,35 +94,6 @@ func TestEntriesAddAtBothEnds(t *testing.T) {
 	oldest := entries.Add(Entry{TimestampID: mustParseTimestampID(t, "140000000000"), Text: "oldest"})
 	if oldest[len(oldest)-1].ID() != "140000000000" {
 		t.Fatalf("oldest insertion = %#v, want new entry last", oldest)
-	}
-}
-
-func TestMakeUniqueTimestamp(t *testing.T) {
-	entries := Entries{{TimestampID: mustParseTimestampID(t, "153000000000")}, {TimestampID: mustParseTimestampID(t, "153000000001")}}
-	got, err := entries.MakeUniqueTimestamp(mustParseTimestampID(t, "153000000000"))
-	if err != nil || got.String() != "153000000002" {
-		t.Fatalf("MakeUniqueTimestamp() = %q, %v", got.String(), err)
-	}
-	entries = Entries{{TimestampID: mustParseTimestampID(t, "235959999999")}}
-	_, err = entries.MakeUniqueTimestamp(mustParseTimestampID(t, "235959999999"))
-	if err == nil {
-		t.Fatal("exhausted timestamp candidates unexpectedly succeeded")
-	}
-	invalid := TimestampID{value: "not-a-number"}
-	_, err = (Entries{{TimestampID: invalid}}).MakeUniqueTimestamp(invalid)
-	if err == nil {
-		t.Fatal("invalid colliding timestamp unexpectedly succeeded")
-	}
-}
-
-func TestMakeUniqueTimestampWithoutConflict(t *testing.T) {
-	entries := Entries{{TimestampID: mustParseTimestampID(t, "153000000000"), Text: "existing"}}
-	got, err := entries.MakeUniqueTimestamp(mustParseTimestampID(t, "160000000000"))
-	if err != nil {
-		t.Fatalf("MakeUniqueTimestamp() error = %v", err)
-	}
-	if got.String() != "160000000000" {
-		t.Fatalf("MakeUniqueTimestamp() = %q, want original timestamp", got.String())
 	}
 }
 

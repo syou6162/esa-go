@@ -25,7 +25,7 @@ func (e Entry) AnchorHTML() string {
 
 // FirstLine returns the first non-empty, trimmed line of text.
 func (e Entry) FirstLine() string {
-	for _, line := range strings.Split(e.Text, "\n") {
+	for line := range strings.SplitSeq(e.Text, "\n") {
 		if trimmed := strings.TrimSpace(line); trimmed != "" {
 			return trimmed
 		}

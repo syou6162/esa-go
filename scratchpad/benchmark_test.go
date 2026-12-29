@@ -48,8 +48,6 @@ func BenchmarkEntries(b *testing.B) {
 }
 
 func BenchmarkMakeUniqueTimestamp(b *testing.B) {
-	// Each occupied candidate requires a linear scan. Bound the collision
-	// run while still showing how the cost grows with its length.
 	for _, count := range []int{1, 128, 1024} {
 		b.Run(strconv.Itoa(count)+"Collisions", func(b *testing.B) {
 			entries := benchmarkEntries(count, "メモ")
@@ -60,6 +58,35 @@ func BenchmarkMakeUniqueTimestamp(b *testing.B) {
 				id, err := entries.MakeUniqueTimestamp(start)
 				if err != nil || id != want {
 					b.Fatalf("MakeUniqueTimestamp = %q, %v, want %q", id, err, want)
+				}
+			}
+		})
+	}
+}
+
+func BenchmarkReadFirstLine(b *testing.B) {
+	e := Entry{Text: "会議メモ\n" + strings.Repeat("日報の内容です。\n", 5000)}
+	b.ReportAllocs()
+	for b.Loop() {
+		if e.FirstLine() != "会議メモ" {
+			b.Fatal("wrong first line")
+		}
+	}
+}
+
+func BenchmarkSparseTimestamps(b *testing.B) {
+	e := benchmarkEntries(5000, "text")
+	for _, v := range []struct {
+		label string
+		from  int64
+	}{{"no-conflict", 5000}, {"one-conflict", 4999}, {"two-conflicts", 4998}} {
+		b.Run(v.label, func(b *testing.B) {
+			ts := NewTimestampIDFromTime(time.UnixMicro(v.from).UTC())
+			expected := NewTimestampIDFromTime(time.UnixMicro(5000).UTC())
+			b.ReportAllocs()
+			for b.Loop() {
+				if got, err := e.MakeUniqueTimestamp(ts); err != nil || got != expected {
+					b.Fatal(got, err)
 				}
 			}
 		})
