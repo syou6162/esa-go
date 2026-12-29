@@ -14,7 +14,9 @@ var (
 	listMarkerRE  = regexp.MustCompile(`^[-*]\s`)
 )
 
-func validatePostText(text string) []string {
+func validatePostText(raw string) []string {
+	// Check the same lines ParseEntries will read, but keep the raw PostText.
+	text := normalizeLineEndings(raw)
 	var issues []string
 	if containsSeparator(text) {
 		issues = append(issues, "区切り線(---)が含まれています")
@@ -35,7 +37,7 @@ func validatePostText(text string) []string {
 // horizontal rule used to separate entries. A line that also has a table cell
 // delimiter is treated as a table separator row instead.
 func containsSeparator(text string) bool {
-	for _, line := range strings.Split(text, "\n") {
+	for line := range strings.Lines(text) {
 		if strings.Contains(line, "---") && !strings.Contains(line, "|") {
 			return true
 		}

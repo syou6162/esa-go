@@ -13,11 +13,15 @@ var anchorRE = regexp.MustCompile(`(?s)^<a id="(\d+)" href="#\d+">[^<]+</a> (.*)
 // Entries is a collection of scratchpad entries.
 type Entries []Entry
 
+func normalizeLineEndings(text string) string {
+	return strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n")
+}
+
 // ParseEntries parses Markdown entries, normalizing CRLF and CR to LF.
 func ParseEntries(bodyMD string) (Entries, error) {
-	normalized := strings.ReplaceAll(strings.ReplaceAll(bodyMD, "\r\n", "\n"), "\r", "\n")
+	normalized := normalizeLineEndings(bodyMD)
 	var entries Entries
-	for i, block := range strings.Split(normalized, "\n---") {
+	for i, block := range entryBlocks(normalized) {
 		trimmed := strings.TrimLeft(block, "\n")
 		if strings.HasSuffix(trimmed, "\n") {
 			trimmed = trimmed[:len(trimmed)-1]
@@ -38,6 +42,21 @@ func ParseEntries(bodyMD string) (Entries, error) {
 	return entries, nil
 }
 
+// entryBlocks splits on "\n---" except inside table rows. Preserve other
+// suffixes so malformed blocks still fail parsing.
+func entryBlocks(body string) []string {
+	var blocks []string
+	start, pos := 0, 0
+	for line := range strings.Lines(body) {
+		if pos > 0 && strings.HasPrefix(line, "---") && !strings.Contains(line, "|") {
+			blocks = append(blocks, body[start:pos-1]) // exclude the preceding LF
+			start = pos + len("---")
+		}
+		pos += len(line)
+	}
+	return append(blocks, body[start:])
+}
+
 // Body serializes entries newest-first with a trailing separator per entry.
 func (e Entries) Body() string {
 	if len(e) == 0 {
@@ -46,7 +65,12 @@ func (e Entries) Body() string {
 	sorted := e.Sorted()
 	parts := make([]string, len(sorted))
 	for i, entry := range sorted {
-		parts[i] = entry.Body() + "\n\n---"
+		separator := "\n\n---"
+		if strings.HasSuffix(entry.Text, "\r") {
+			// Complete the text's final CRLF before appending the separator.
+			separator = "\n" + separator
+		}
+		parts[i] = entry.Body() + separator
 	}
 	return strings.Join(parts, "\n\n")
 }

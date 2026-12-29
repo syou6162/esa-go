@@ -1,6 +1,7 @@
 package textstyle
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -13,6 +14,8 @@ func TestValidateIssues(t *testing.T) {
 	}{
 		{"colon", "key：value", "全角コロン"},
 		{"parentheses", "text（value）", "全角括弧"},
+		{"opening parenthesis only", "text（value", "全角括弧"},
+		{"closing parenthesis only", "text value）", "全角括弧"},
 		{"middle dot", "・ item", "中黒"},
 		{"indented middle dot", "text\n  ・item", "中黒"},
 	}
@@ -42,9 +45,15 @@ func TestValidateAllowsTextWithoutCommonIssues(t *testing.T) {
 }
 
 func TestValidateMultipleViolations(t *testing.T) {
-	issues := Validate("key：value（補足）\n・item")
-	if len(issues) < 3 {
-		t.Fatalf("issues = %#v, want at least 3", issues)
+	// Each rule reports once, in rule order, regardless of the line order.
+	want := slices.Concat(Validate("key：value"), Validate("（補足）"), Validate("・item"))
+	for _, text := range []string{"key：value（補足）\n・item", "・item\n（補足）\nkey：value"} {
+		for _, n := range []int{1, 2, 5} {
+			got := Validate(strings.Repeat(text+"\n", n))
+			if !slices.Equal(got, want) {
+				t.Errorf("Validate(%q repeated %d times) = %q, want %q", text, n, got, want)
+			}
+		}
 	}
 }
 

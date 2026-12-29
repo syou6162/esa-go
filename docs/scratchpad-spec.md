@@ -32,9 +32,9 @@ scratchpad の本文は、esa.io の Web UI で人間がそのまま読める Ma
 
 anchor の後には半角スペースを一つ置き、その後に entry の text を続けます。text 内の newline は保持します。
 
-entry 同士は separator line で区切ります。serialize された各 entry の末尾には `\n\n---` を置き、複数 entry の間にはさらに `\n\n` を置きます。そのため、separator は本文上では水平線の行として現れ、parser は `\n---` を entry boundary として認識します。末尾には serialize によって空の block が生じますが、parser はそれを許容します。
+entry 同士は separator line で区切ります。serialize された各 entry の末尾には `\n\n---` を置き、複数 entry の間にはさらに `\n\n` を置きます。そのため、separator は本文上では水平線の行として現れ、parser は `\n---` を entry boundary として認識します。ただし、同じ行に `|` があるときは Markdown の表の一部として扱います。たとえば `--- | ---` で始まる行でも entry は分割されません。末尾には serialize によって空の block が生じますが、parser はそれを許容します。
 
-実装上の parser は CRLF と CR を LF に正規化してから entry を分割します。anchor がない block、anchor の ID が不正な block、許可されない構造は parse error になります。
+parser は CRLF と CR を LF に正規化してから entry を分割します。text が単独の CR で終わる場合、serialize 時にその CR を CRLF にしてから separator を付け、text 末尾の改行を保持します。anchor がない block、anchor の ID が不正な block、許可されない構造は parse error になります。
 
 parse と serialize は entry の TimestampID と text、および TimestampID 降順の不変条件を保持します。入力の改行を LF に正規化することや separator を canonical な形で出力することは許可されますが、parse した entry の text を別の内容へ変換してはいけません。従って、許可された本文を parse して serialize した結果は byte-for-byte の同一性ではなく、entry の値と domain 上の順序を保つ round-trip になります。
 
@@ -95,7 +95,7 @@ entry format 固有のルールとして、次を reject します。
 
 時刻表記と list marker はどちらも entry の先頭に anchor を連結する format の制約なので、検証対象は本文全体の先頭だけです。2 行目以降に時刻表記や list marker があっても reject しません。
 
-validation は入力を別の本文へ変換するものではありません。禁止される構造を見つけたら具体的な validation error を返し、入力 text 自体は保持します。
+validation でも parser と同様に CRLF、CR、LF をそれぞれ一つの改行とみなします。禁止される構造があれば具体的な validation error を返します。`ParsePostText` が受理した本文は元の改行を含めてそのまま保持します。
 
 ## タイトルの validation
 
