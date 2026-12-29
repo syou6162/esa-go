@@ -20,6 +20,8 @@ func validatePostText(raw string) []string {
 	var issues []string
 	if containsSeparator(text) {
 		issues = append(issues, "区切り線(---)が含まれています")
+	} else if hasAmbiguousAnchor(text) {
+		issues = append(issues, "表の後に別のメモのアンカーが含まれています")
 	}
 	issues = append(issues, textstyle.ValidateBold(text)...)
 	issues = append(issues, textstyle.ValidateHeading(text)...)
@@ -33,12 +35,11 @@ func validatePostText(raw string) []string {
 	return issues
 }
 
-// containsSeparator reports whether text has a line that reads as the Markdown
-// horizontal rule used to separate entries. A line that also has a table cell
-// delimiter is treated as a table separator row instead.
+// Use the parser's rule at the start of a line. Elsewhere keep allowing
+// runs of dashes inside table cells.
 func containsSeparator(text string) bool {
 	for line := range strings.Lines(text) {
-		if strings.Contains(line, "---") && !strings.Contains(line, "|") {
+		if isEntrySeparator(line) || (strings.Contains(line, "---") && !strings.Contains(line, "|")) {
 			return true
 		}
 	}

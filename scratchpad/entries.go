@@ -8,7 +8,13 @@ import (
 	"strings"
 )
 
-var anchorRE = regexp.MustCompile(`(?s)^<a id="(\d+)" href="#\d+">[^<]+</a> (.*)`)
+const anchorTag = `<a id="(\d+)" href="#\d+">`
+
+var (
+	anchorRE     = regexp.MustCompile(`(?s)^` + anchorTag + `[^<]+</a> (.*)`)
+	lineAnchorRE = regexp.MustCompile(`(?m)^` + anchorTag)
+	tableCellRE  = regexp.MustCompile(`^:?-+:?$`)
+)
 
 // Entries is a collection of scratchpad entries.
 type Entries []Entry
@@ -37,9 +43,37 @@ func ParseEntries(bodyMD string) (Entries, error) {
 		if err != nil {
 			return nil, fmt.Errorf("malformed scratchpad entry at block %d: invalid timestamp ID: %w", i+1, err)
 		}
+		if hasAmbiguousAnchor(matches[2]) {
+			return nil, fmt.Errorf("malformed scratchpad entry at block %d: anchor after table without entry separator", i+1)
+		}
 		entries = append(entries, Entry{TimestampID: timestampID, Text: matches[2]})
 	}
 	return entries, nil
+}
+
+// Only a Markdown delimiter row may start with "---" without starting a
+// new block. A pipe in a note or in the next entry's text is not sufficient.
+func isEntrySeparator(line string) bool {
+	if !strings.HasPrefix(line, "---") {
+		return false
+	}
+	if !strings.Contains(line, "|") {
+		return true
+	}
+	row := strings.TrimSuffix(strings.TrimRight(line, " \t\n"), "|")
+	for cell := range strings.SplitSeq(row, "|") {
+		if !tableCellRE.MatchString(strings.Trim(cell, " \t")) {
+			return true
+		}
+	}
+	return false
+}
+
+// A table delimiter followed by another line-start anchor in the same
+// block may be a damaged separator. Refuse to merge two entries silently.
+func hasAmbiguousAnchor(text string) bool {
+	_, rest, found := strings.Cut(text, "\n---")
+	return found && lineAnchorRE.MatchString(rest)
 }
 
 // entryBlocks splits on "\n---" except inside table rows. Preserve other
@@ -48,7 +82,7 @@ func entryBlocks(body string) []string {
 	var blocks []string
 	start, pos := 0, 0
 	for line := range strings.Lines(body) {
-		if pos > 0 && strings.HasPrefix(line, "---") && !strings.Contains(line, "|") {
+		if pos > 0 && isEntrySeparator(line) {
 			blocks = append(blocks, body[start:pos-1]) // exclude the preceding LF
 			start = pos + len("---")
 		}

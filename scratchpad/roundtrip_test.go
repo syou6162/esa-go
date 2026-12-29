@@ -90,3 +90,50 @@ func TestMalformedBlockAfterTable(t *testing.T) {
 		}
 	}
 }
+
+func TestMalformedSeparatorCannotHideEntry(t *testing.T) {
+	first := Entry{TimestampID: mustParseTimestampID(t, "153000000000"), Text: "作業"}
+	second := Entry{TimestampID: mustParseTimestampID(t, "150000000000"), Text: "打ち合わせ | 下書き"}
+	for _, line := range []string{"--- note | draft", "--- | draft", "--- | --- extra", "--- || ---"} {
+		if _, err := ParsePostText("a | b\n" + line); err == nil {
+			t.Errorf("accepted malformed delimiter %q", line)
+		}
+		body := first.Body() + "\n\n" + line + "\n\n" + second.Body()
+		if got, err := ParseEntries(body); err == nil || got != nil {
+			t.Errorf("separator %q: got %#v, %v, want a parse error and no entries", line, got, err)
+		}
+	}
+
+	// Even a well-formed table delimiter must not absorb another entry
+	// when the real separator has been lost.
+	for _, next := range []string{second.Body(), strings.Replace(second.Body(), "15:00", "15:\n00", 1)} {
+		text := "a | b\n--- | ---\n1 | 2\n\n" + next
+		if _, err := ParsePostText(text); err == nil {
+			t.Error("accepted ambiguous entry text")
+		}
+		if got, err := ParseEntries(first.WithText(text).Body()); err == nil || !strings.Contains(err.Error(), "block 1") || got != nil {
+			t.Errorf("ambiguous post: got %#v, %v", got, err)
+		}
+	}
+}
+
+func TestUpdateAfterTableKeepsFollowingEntry(t *testing.T) {
+	first := Entry{TimestampID: mustParseTimestampID(t, "153000000000"), Text: "a | b | c\n--- | :---: | ---: |\n1 | 2 | 3"}
+	second := Entry{TimestampID: mustParseTimestampID(t, "150000000000"), Text: "打ち合わせ | 下書き"}
+	if _, err := ParsePostText(first.Text); err != nil {
+		t.Fatal(err)
+	}
+	for _, separator := range []string{"\n\n---\n\n", "\n\n---"} {
+		// Legacy posts may place the next anchor immediately after "---".
+		body := first.Body() + separator + second.Body() + "\n\n---"
+		got, err := ParseEntries(body)
+		if err != nil || !slices.Equal(got, Entries{first, second}) {
+			t.Fatalf("separator %q: got %#v, %v", separator, got, err)
+		}
+		updated := first.WithText("作業完了")
+		saved, err := ParseEntries(got.Update(updated).Body())
+		if err != nil || !slices.Equal(saved, Entries{updated, second}) {
+			t.Fatalf("separator %q after update: got %#v, %v", separator, saved, err)
+		}
+	}
+}
