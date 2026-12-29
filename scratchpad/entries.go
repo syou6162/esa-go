@@ -8,12 +8,16 @@ import (
 	"strings"
 )
 
-const anchorTag = `<a id="(\d+)" href="#\d+">`
+const (
+	anchorTag   = `<a id="(\d+)" href="#\d+">`
+	entryAnchor = anchorTag + `[^<]+</a> `
+)
 
 var (
-	anchorRE     = regexp.MustCompile(`(?s)^` + anchorTag + `[^<]+</a> (.*)`)
-	lineAnchorRE = regexp.MustCompile(`(?m)^` + anchorTag)
-	tableCellRE  = regexp.MustCompile(`^:?-+:?$`)
+	anchorRE        = regexp.MustCompile(`(?s)^` + entryAnchor + `(.*)`)
+	embeddedEntryRE = regexp.MustCompile(`\n` + entryAnchor)
+	lineAnchorRE    = regexp.MustCompile(`(?m)^` + anchorTag)
+	tableCellRE     = regexp.MustCompile(`^:?-+:?$`)
 )
 
 // Entries is a collection of scratchpad entries.
@@ -24,8 +28,10 @@ func normalizeLineEndings(text string) string {
 }
 
 // ParseEntries parses Markdown entries, normalizing CRLF and CR to LF.
+// Duplicate timestamps or ambiguous entry boundaries fail the entire parse.
 func ParseEntries(bodyMD string) (Entries, error) {
 	normalized := normalizeLineEndings(bodyMD)
+	firstBlock := make(map[TimestampID]int)
 	var entries Entries
 	for i, block := range entryBlocks(normalized) {
 		trimmed := strings.TrimLeft(block, "\n")
@@ -44,8 +50,12 @@ func ParseEntries(bodyMD string) (Entries, error) {
 			return nil, fmt.Errorf("malformed scratchpad entry at block %d: invalid timestamp ID: %w", i+1, err)
 		}
 		if hasAmbiguousAnchor(matches[2]) {
-			return nil, fmt.Errorf("malformed scratchpad entry at block %d: anchor after table without entry separator", i+1)
+			return nil, fmt.Errorf("malformed scratchpad entry at block %d: anchor without entry separator", i+1)
 		}
+		if previous, ok := firstBlock[timestampID]; ok {
+			return nil, fmt.Errorf("malformed scratchpad entry at block %d: duplicate timestamp ID %s from block %d", i+1, timestampID, previous)
+		}
+		firstBlock[timestampID] = i + 1
 		entries = append(entries, Entry{TimestampID: timestampID, Text: matches[2]})
 	}
 	return entries, nil
@@ -69,9 +79,16 @@ func isEntrySeparator(line string) bool {
 	return false
 }
 
-// A table delimiter followed by another line-start anchor in the same
-// block may be a damaged separator. Refuse to merge two entries silently.
+// A second entry at the start of a line may have lost its separator.
+// The first line of text is inline after the entry's own anchor.
 func hasAmbiguousAnchor(text string) bool {
+	for _, match := range embeddedEntryRE.FindAllStringSubmatch(text, -1) {
+		if len(match[1]) == 12 {
+			return true
+		}
+	}
+	// A table delimiter may itself be a damaged separator. In that case
+	// even an incomplete line-start anchor is ambiguous.
 	_, rest, found := strings.Cut(text, "\n---")
 	return found && lineAnchorRE.MatchString(rest)
 }

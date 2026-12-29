@@ -334,7 +334,8 @@ func (c *Client) revisionURL(postNumber, revisionNumber int) string {
 }
 
 // SearchByCategory returns the first post returned by the category search.
-// It wraps ErrNotFound when the search result is empty.
+// It wraps ErrNotFound only for an explicit zero count and empty posts array.
+// An incomplete or contradictory response is not evidence that a post is absent.
 func (c *Client) SearchByCategory(ctx context.Context, category string) (*Post, error) {
 	op := fmt.Sprintf("esa.io search by category %q", category)
 	endpoint := c.postsURL()
@@ -357,14 +358,11 @@ func (c *Client) SearchByCategory(ctx context.Context, category string) (*Post, 
 		return nil, c.httpStatusError(op, req.URL, resp)
 	}
 
-	var result struct {
-		TotalCount int    `json:"total_count"`
-		Posts      []Post `json:"posts"`
-	}
-	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+	result, err := decodeSearchResponse(resp.Body, true)
+	if err != nil {
 		return nil, fmt.Errorf("%s via %s: decode response: %w", op, safeURL(req.URL), err)
 	}
-	if result.TotalCount == 0 || len(result.Posts) == 0 {
+	if result.TotalCount == 0 {
 		return nil, fmt.Errorf("%s: %w", op, ErrNotFound)
 	}
 	return &result.Posts[0], nil
@@ -401,11 +399,11 @@ func (c *Client) SearchPosts(ctx context.Context, input SearchPostsInput) (*Sear
 		return nil, c.httpStatusError(op, req.URL, resp)
 	}
 
-	var result SearchResult
-	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+	result, err := decodeSearchResponse(resp.Body, input.Page == 1)
+	if err != nil {
 		return nil, fmt.Errorf("%s via %s: decode response: %w", op, safeURL(req.URL), err)
 	}
-	return &result, nil
+	return result, nil
 }
 
 // GetPost retrieves a post by number and wraps ErrNotFound for HTTP 404.
@@ -432,9 +430,16 @@ func (c *Client) GetPost(ctx context.Context, postNumber int) (*Post, error) {
 		return nil, c.httpStatusError(op, req.URL, resp)
 	}
 
-	var post Post
-	if err := json.NewDecoder(resp.Body).Decode(&post); err != nil {
+	var result postResponse
+	if err := decodeResponse(resp.Body, &result); err != nil {
 		return nil, fmt.Errorf("%s via %s: decode response: %w", op, safeURL(req.URL), err)
+	}
+	post, err := result.post()
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", op, err)
+	}
+	if post.Number != postNumber {
+		return nil, fmt.Errorf("%s: unexpected post number", op)
 	}
 	return &post, nil
 }
@@ -537,11 +542,26 @@ func (c *Client) ListRevisions(ctx context.Context, in ListRevisionsInput) (*Rev
 		query.Set("per_page", fmt.Sprintf("%d", in.PerPage))
 	}
 	op := fmt.Sprintf("esa.io list revisions post %d", in.PostNumber)
-	var result RevisionList
+	var result struct {
+		RevisionList
+		Items []revisionResponse `json:"revisions"`
+	}
 	if err := c.getJSON(ctx, c.revisionsURL(in.PostNumber), query, op, &result); err != nil {
 		return nil, err
 	}
-	return &result, nil
+	if result.Items == nil {
+		return nil, fmt.Errorf("%s: missing revisions", op)
+	}
+	list := result.RevisionList
+	list.Revisions = make([]Revision, len(result.Items))
+	for i, item := range result.Items {
+		rev, err := item.revision()
+		if err != nil {
+			return nil, fmt.Errorf("%s: revisions[%d]: %w", op, i, err)
+		}
+		list.Revisions[i] = rev
+	}
+	return &list, nil
 }
 
 // GetRevision retrieves a single revision of a post. It wraps ErrNotFound for
@@ -557,12 +577,19 @@ func (c *Client) GetRevision(ctx context.Context, in GetRevisionInput) (*Revisio
 	}
 	op := fmt.Sprintf("esa.io get revision post %d revision %d", in.PostNumber, in.RevisionNumber)
 	var result struct {
-		Revision Revision `json:"revision"`
+		Revision revisionResponse `json:"revision"`
 	}
 	if err := c.getJSON(ctx, c.revisionURL(in.PostNumber, in.RevisionNumber), nil, op, &result); err != nil {
 		return nil, err
 	}
-	return &result.Revision, nil
+	rev, err := result.Revision.revision()
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", op, err)
+	}
+	if rev.Number != in.RevisionNumber {
+		return nil, fmt.Errorf("%s: unexpected revision number", op)
+	}
+	return &rev, nil
 }
 
 // CompareRevisions retrieves the diff between two revisions of a post. It wraps
@@ -581,12 +608,24 @@ func (c *Client) CompareRevisions(ctx context.Context, in CompareRevisionsInput)
 	op := fmt.Sprintf("esa.io compare revisions post %d %d...%d", in.PostNumber, in.FromRevisionNumber, in.ToRevisionNumber)
 	endpoint := fmt.Sprintf("%s/compare/%d...%d", c.revisionsURL(in.PostNumber), in.FromRevisionNumber, in.ToRevisionNumber)
 	var result struct {
-		Diff RevisionDiff `json:"diff"`
+		Diff struct {
+			From int     `json:"from_revision_number"`
+			To   int     `json:"to_revision_number"`
+			HTML *string `json:"diff_html"`
+			Text *string `json:"diff_text"`
+		} `json:"diff"`
 	}
 	if err := c.getJSON(ctx, endpoint, nil, op, &result); err != nil {
 		return nil, err
 	}
-	return &result.Diff, nil
+	diff := result.Diff
+	if diff.From != in.FromRevisionNumber || diff.To != in.ToRevisionNumber || diff.HTML == nil || diff.Text == nil {
+		return nil, fmt.Errorf("%s: unexpected revision numbers or missing diff", op)
+	}
+	return &RevisionDiff{
+		FromRevisionNumber: diff.From, ToRevisionNumber: diff.To,
+		DiffHTML: *diff.HTML, DiffText: *diff.Text,
+	}, nil
 }
 
 // RollbackRevision restores the name, category, tags, and body of the given
@@ -616,7 +655,14 @@ func (c *Client) RollbackRevision(ctx context.Context, in RollbackRevisionInput)
 	payload := map[string]any{"post": post}
 	op := fmt.Sprintf("esa.io rollback post %d to revision %d", in.PostNumber, in.RevisionNumber)
 	endpoint := fmt.Sprintf("%s/rollback", c.revisionURL(in.PostNumber, in.RevisionNumber))
-	return c.postJSON(ctx, endpoint, payload, op)
+	restored, err := c.postJSON(ctx, endpoint, payload, op)
+	if err != nil {
+		return nil, err
+	}
+	if restored.Number != in.PostNumber || restored.RevisionNumber <= 0 {
+		return nil, fmt.Errorf("%s: unexpected post number or missing revision number", op)
+	}
+	return restored, nil
 }
 
 func tagsOrEmpty(tags []string) []string {
@@ -681,8 +727,17 @@ func (c *Client) uploadFile(ctx context.Context, filePath string) (string, error
 		} `json:"attachment"`
 		Form map[string]string `json:"form"`
 	}
-	if err := json.NewDecoder(policyResp.Body).Decode(&policyResult); err != nil {
+	if err := decodeResponse(policyResp.Body, &policyResult); err != nil {
 		return "", fmt.Errorf("%s via %s: decode response: %w", policyOp, safeURL(policyReq.URL), err)
+	}
+	if !validAttachmentURL(policyResult.Attachment.Endpoint) {
+		return "", fmt.Errorf("%s: invalid attachment.endpoint", policyOp)
+	}
+	if !validAttachmentURL(policyResult.Attachment.URL) {
+		return "", fmt.Errorf("%s: invalid attachment.url", policyOp)
+	}
+	if policyResult.Form == nil {
+		return "", fmt.Errorf("%s: missing form", policyOp)
 	}
 
 	var body bytes.Buffer
@@ -750,7 +805,7 @@ func (c *Client) getJSON(ctx context.Context, endpoint string, query url.Values,
 		}
 		return c.httpStatusError(op, req.URL, resp)
 	}
-	if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
+	if err := decodeResponse(resp.Body, out); err != nil {
 		return fmt.Errorf("%s via %s: decode response: %w", op, safeURL(req.URL), err)
 	}
 	return nil
@@ -778,8 +833,11 @@ func (c *Client) doJSON(ctx context.Context, method, endpoint string, payload an
 	}
 
 	var post Post
-	if err := json.NewDecoder(resp.Body).Decode(&post); err != nil {
+	if err := decodeResponse(resp.Body, &post); err != nil {
 		return nil, fmt.Errorf("%s via %s: decode response: %w", op, safeURL(req.URL), err)
+	}
+	if post.Number <= 0 {
+		return nil, fmt.Errorf("%s: invalid post number", op)
 	}
 	return &post, nil
 }

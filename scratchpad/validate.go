@@ -21,7 +21,7 @@ func validatePostText(raw string) []string {
 	if containsSeparator(text) {
 		issues = append(issues, "区切り線(---)が含まれています")
 	} else if hasAmbiguousAnchor(text) {
-		issues = append(issues, "表の後に別のメモのアンカーが含まれています")
+		issues = append(issues, "本文の途中に別のメモの先頭と区別できないアンカーが含まれています")
 	}
 	issues = append(issues, textstyle.ValidateBold(text)...)
 	issues = append(issues, textstyle.ValidateHeading(text)...)
@@ -73,19 +73,6 @@ func validateScratchpadTitle(title string) []string {
 }
 
 func isAllowedLeadingChar(c rune) bool {
-	if unicode.IsLetter(c) || unicode.IsDigit(c) {
-		return true
-	}
-	switch {
-	case c >= '\u3040' && c <= '\u309F':
-		return true
-	case c >= '\u30A0' && c <= '\u30FF':
-		return true
-	case c >= '\u4E00' && c <= '\u9FFF':
-		return true
-	case c >= '\uFF65' && c <= '\uFF9F':
-		return true
-	default:
-		return false
-	}
+	// Whole kana blocks also contain punctuation such as ・ and ･.
+	return unicode.IsLetter(c) || unicode.IsDigit(c)
 }

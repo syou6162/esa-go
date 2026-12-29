@@ -18,7 +18,7 @@ func TestClientStatusBoundary(t *testing.T) {
 		t.Run(fmt.Sprint(status), func(t *testing.T) {
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				w.WriteHeader(status)
-				_, _ = io.WriteString(w, `{"number":42,"posts":[{"number":42}],"total_count":1,"revision":{"number":1}}`)
+				_, _ = io.WriteString(w, `{"number":42,"body_md":"","posts":[{"number":42,"body_md":""}],"total_count":1,"revision":{"number":1,"body_md":""}}`)
 			}))
 			defer srv.Close()
 			c := testClient(srv)
@@ -46,19 +46,6 @@ func TestClientStatusBoundary(t *testing.T) {
 	}
 }
 
-func TestSearchByCategoryNeedsBothCountAndPost(t *testing.T) {
-	for _, response := range []string{`{"total_count":1,"posts":[]}`, `{"total_count":0,"posts":[{"number":42}]}`} {
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			_, _ = io.WriteString(w, response)
-		}))
-		post, err := testClient(srv).SearchByCategory(t.Context(), "test")
-		srv.Close()
-		if post != nil || !errors.Is(err, ErrNotFound) {
-			t.Errorf("%s: got %#v, %v, want nil, ErrNotFound", response, post, err)
-		}
-	}
-}
-
 func TestPageSizeUpperBound(t *testing.T) {
 	const query = "日本語 + # ? & % ="
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -69,7 +56,7 @@ func TestPageSizeUpperBound(t *testing.T) {
 		if strings.HasSuffix(r.URL.Path, "/posts") && q.Get("q") != query {
 			t.Errorf("search query = %q, want %q", q.Get("q"), query)
 		}
-		_, _ = io.WriteString(w, `{"posts":[],"revisions":[]}`)
+		_, _ = io.WriteString(w, `{"total_count":0,"posts":[],"revisions":[]}`)
 	}))
 	defer srv.Close()
 	c := testClient(srv)
