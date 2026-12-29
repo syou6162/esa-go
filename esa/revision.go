@@ -3,6 +3,7 @@ package esa
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"net/url"
 )
 
@@ -153,7 +154,7 @@ func (c *Client) ListRevisions(ctx context.Context, in ListRevisionsInput) (*Rev
 		RevisionList
 		Items []revisionResponse `json:"revisions"`
 	}
-	if err := c.getJSON(ctx, c.revisionsURL(in.PostNumber), query, op, &result); err != nil {
+	if err := c.getResource(ctx, c.revisionsURL(in.PostNumber), query, op, &result); err != nil {
 		return nil, err
 	}
 	if result.Items == nil {
@@ -186,7 +187,7 @@ func (c *Client) GetRevision(ctx context.Context, in GetRevisionInput) (*Revisio
 	var result struct {
 		Revision revisionResponse `json:"revision"`
 	}
-	if err := c.getJSON(ctx, c.revisionURL(in.PostNumber, in.RevisionNumber), nil, op, &result); err != nil {
+	if err := c.getResource(ctx, c.revisionURL(in.PostNumber, in.RevisionNumber), nil, op, &result); err != nil {
 		return nil, err
 	}
 	rev, err := result.Revision.revision()
@@ -222,7 +223,7 @@ func (c *Client) CompareRevisions(ctx context.Context, in CompareRevisionsInput)
 			Text *string `json:"diff_text"`
 		} `json:"diff"`
 	}
-	if err := c.getJSON(ctx, endpoint, nil, op, &result); err != nil {
+	if err := c.getResource(ctx, endpoint, nil, op, &result); err != nil {
 		return nil, err
 	}
 	diff := result.Diff
@@ -252,17 +253,11 @@ func (c *Client) RollbackRevision(ctx context.Context, in RollbackRevisionInput)
 	if err := validateRevisionNumber(in.RevisionNumber); err != nil {
 		return nil, fmt.Errorf("esa.io rollback post %d to revision %d: invalid input: %w", in.PostNumber, in.RevisionNumber, err)
 	}
-	post := map[string]any{}
-	if in.WIP != nil {
-		post["wip"] = *in.WIP
-	}
-	if in.Message != nil {
-		post["message"] = *in.Message
-	}
-	payload := map[string]any{"post": post}
 	op := fmt.Sprintf("esa.io rollback post %d to revision %d", in.PostNumber, in.RevisionNumber)
 	endpoint := fmt.Sprintf("%s/rollback", c.revisionURL(in.PostNumber, in.RevisionNumber))
-	restored, err := c.postJSON(ctx, endpoint, payload, op)
+	restored, err := c.writePost(ctx, http.MethodPost, endpoint, op, postFields{
+		Message: in.Message, WIP: in.WIP,
+	})
 	if err != nil {
 		return nil, err
 	}

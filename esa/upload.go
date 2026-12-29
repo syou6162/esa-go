@@ -3,7 +3,6 @@ package esa
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
 	"io"
 	"mime/multipart"
@@ -49,10 +48,6 @@ func (c *Client) attachmentPoliciesURL() string {
 
 // UploadFile uploads a local file through esa's upload-policy flow.
 func (c *Client) UploadFile(ctx context.Context, filePath string) (string, error) {
-	return c.uploadFile(ctx, filePath)
-}
-
-func (c *Client) uploadFile(ctx context.Context, filePath string) (string, error) {
 	file, err := os.Open(filePath)
 	if err != nil {
 		return "", fmt.Errorf("open file %q: %w", filePath, err)
@@ -67,88 +62,59 @@ func (c *Client) uploadFile(ctx context.Context, filePath string) (string, error
 		return "", &FileTooLargeError{Path: filePath, Size: stat.Size(), Max: MaxUploadFileSize}
 	}
 
-	fileName := filepath.Base(filePath)
-	policyPayload := map[string]any{
-		"type": detectContentType(filePath),
-		"name": fileName,
-		"size": stat.Size(),
-	}
-	policyBody, err := json.Marshal(policyPayload)
+	policy, err := c.getUploadPolicy(ctx, filePath, stat.Size())
 	if err != nil {
-		return "", fmt.Errorf("marshal policy request for file %q: %w", filePath, err)
+		return "", err
 	}
-
-	policyOp := fmt.Sprintf("esa.io get upload policy for file %q", filePath)
-	policyReq, err := http.NewRequestWithContext(ctx, http.MethodPost, c.attachmentPoliciesURL(), bytes.NewReader(policyBody))
+	body, contentType, err := buildUploadBody(file, filePath, policy.Form)
 	if err != nil {
-		return "", fmt.Errorf("%s: build request: %s", policyOp, redactSecrets(err.Error()))
+		return "", err
 	}
-	policyReq.Header.Set("Authorization", c.authHeader())
-	policyReq.Header.Set("Content-Type", "application/json")
+	if err := c.uploadToStorage(ctx, policy.Attachment.Endpoint, filePath, contentType, body); err != nil {
+		return "", err
+	}
+	return policy.Attachment.URL, nil
+}
 
-	policyResp, err := c.client.Do(policyReq)
-	if err != nil {
-		return "", wrapTransportError(policyOp, policyReq.URL, err)
-	}
-	defer policyResp.Body.Close()
-	if policyResp.StatusCode < 200 || policyResp.StatusCode >= 300 {
-		return "", c.httpStatusError(policyOp, policyReq.URL, policyResp)
-	}
-
-	var policyResult struct {
-		Attachment struct {
-			Endpoint string `json:"endpoint"`
-			URL      string `json:"url"`
-		} `json:"attachment"`
-		Form map[string]string `json:"form"`
-	}
-	if err := decodeResponse(policyResp.Body, &policyResult); err != nil {
-		return "", fmt.Errorf("%s via %s: decode response: %w", policyOp, safeURL(policyReq.URL), err)
-	}
-	if !validAttachmentURL(policyResult.Attachment.Endpoint) {
-		return "", fmt.Errorf("%s: invalid attachment.endpoint", policyOp)
-	}
-	if !validAttachmentURL(policyResult.Attachment.URL) {
-		return "", fmt.Errorf("%s: invalid attachment.url", policyOp)
-	}
-	if policyResult.Form == nil {
-		return "", fmt.Errorf("%s: missing form", policyOp)
-	}
-
+func buildUploadBody(file io.Reader, filePath string, form map[string]string) (*bytes.Buffer, string, error) {
 	var body bytes.Buffer
 	writer := multipart.NewWriter(&body)
-	for key, value := range policyResult.Form {
+	for key, value := range form {
 		if err := writer.WriteField(key, value); err != nil {
-			return "", fmt.Errorf("write form field %s for file %q: %w", key, filePath, err)
+			return nil, "", fmt.Errorf("write form field %s for file %q: %w", key, filePath, err)
 		}
 	}
-	part, err := writer.CreateFormFile("file", fileName)
+	part, err := writer.CreateFormFile("file", filepath.Base(filePath))
 	if err != nil {
-		return "", fmt.Errorf("create form file for file %q: %w", filePath, err)
+		return nil, "", fmt.Errorf("create form file for file %q: %w", filePath, err)
 	}
 	if _, err := io.Copy(part, file); err != nil {
-		return "", fmt.Errorf("write file content for file %q: %w", filePath, err)
+		return nil, "", fmt.Errorf("write file content for file %q: %w", filePath, err)
 	}
 	if err := writer.Close(); err != nil {
-		return "", fmt.Errorf("close multipart writer for file %q: %w", filePath, err)
+		return nil, "", fmt.Errorf("close multipart writer for file %q: %w", filePath, err)
 	}
+	return &body, writer.FormDataContentType(), nil
+}
 
+// Storage is a separate endpoint. Never forward the esa credentials.
+func (c *Client) uploadToStorage(ctx context.Context, endpoint, filePath, contentType string, body *bytes.Buffer) error {
 	uploadOp := fmt.Sprintf("esa.io upload file %q", filePath)
-	uploadReq, err := http.NewRequestWithContext(ctx, http.MethodPost, policyResult.Attachment.Endpoint, &body)
+	uploadReq, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, body)
 	if err != nil {
-		return "", fmt.Errorf("%s: build request: %s", uploadOp, redactSecrets(err.Error()))
+		return fmt.Errorf("%s: build request: %s", uploadOp, redactSecrets(err.Error()))
 	}
-	uploadReq.Header.Set("Content-Type", writer.FormDataContentType())
+	uploadReq.Header.Set("Content-Type", contentType)
 
 	uploadResp, err := c.client.Do(uploadReq)
 	if err != nil {
-		return "", wrapTransportError(uploadOp, uploadReq.URL, err)
+		return wrapTransportError(uploadOp, uploadReq.URL, err)
 	}
 	defer uploadResp.Body.Close()
 	if uploadResp.StatusCode != http.StatusOK && uploadResp.StatusCode != http.StatusCreated && uploadResp.StatusCode != http.StatusNoContent {
-		return "", c.httpStatusError(uploadOp, uploadReq.URL, uploadResp)
+		return c.httpStatusError(uploadOp, uploadReq.URL, uploadResp)
 	}
-	return policyResult.Attachment.URL, nil
+	return nil
 }
 
 func detectContentType(filePath string) string {

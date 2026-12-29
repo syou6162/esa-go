@@ -60,6 +60,12 @@ HTTP client のテストでは `httptest.Server` を使い、method、path、que
 
 機能ごとのテストは対応する `*_test.go` に置きます。複数の操作を比較する場合は [http_contract_test.go](../esa/http_contract_test.go) や [write_contract_test.go](../esa/write_contract_test.go) で、操作による違いが分かるようにします。
 
+### 通信処理を変更するとき
+
+- `doAPI` は esa の認証情報を付けてリクエストを送ります。添付ポリシーの取得には使いますが、外部ストレージへのアップロードは `uploadToStorage` に分け、認証情報を送らないようにします。ストレージ側で成功と扱うのは 200・201・204 です。
+- 記事の取得と履歴の参照では 404 を `ErrNotFound` として扱います。検索と書き込みの 404 は通常の HTTP エラーです。`SearchByCategory` で新規作成の根拠になるのは、正常な応答で明示された 0 件だけです。
+- 記事の書き込みには非公開の `postFields` を使います。nil のフィールドは送信せず、明示された空文字列・false・空配列はそのまま送信します。本文だけの更新ではタグを省略し、タグの更新で空配列を送るとすべてのタグを外します。
+
 ## package の責務を分ける
 
 ### `esa` package

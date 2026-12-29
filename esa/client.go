@@ -3,7 +3,6 @@ package esa
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -78,33 +77,28 @@ func teamPath(teamName string) string {
 	return url.PathEscape(teamName)
 }
 
-func (c *Client) postJSON(ctx context.Context, endpoint string, payload any, op string) (*Post, error) {
-	return c.doJSON(ctx, http.MethodPost, endpoint, payload, op)
-}
+// A failed search must not be interpreted as an empty result. Only direct
+// lookups of a post or revision translate HTTP 404 to ErrNotFound.
+type notFoundPolicy int
 
-func (c *Client) patchJSON(ctx context.Context, endpoint string, payload any, op string) (*Post, error) {
-	return c.doJSON(ctx, http.MethodPatch, endpoint, payload, op)
-}
+const (
+	httpErrorOn404 notFoundPolicy = iota
+	notFoundOn404
+)
 
-func (c *Client) getJSON(ctx context.Context, endpoint string, query url.Values, op string, out any) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
-	if err != nil {
-		return fmt.Errorf("%s: build request: %s", op, redactSecrets(err.Error()))
-	}
-	if len(query) > 0 {
-		req.URL.RawQuery = query.Encode()
-	}
+// doAPI is only for esa endpoints. External attachment storage must not
+// receive the esa Authorization header and has its own success statuses.
+func (c *Client) doAPI(req *http.Request, op string, on404 notFoundPolicy, out any) error {
 	req.Header.Set("Authorization", c.authHeader())
-
 	resp, err := c.client.Do(req)
 	if err != nil {
 		return wrapTransportError(op, req.URL, err)
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound && on404 == notFoundOn404 {
+		return c.notFoundStatusError(op, req.URL, resp)
+	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		if resp.StatusCode == http.StatusNotFound {
-			return c.notFoundStatusError(op, req.URL, resp)
-		}
 		return c.httpStatusError(op, req.URL, resp)
 	}
 	if err := decodeResponse(resp.Body, out); err != nil {
@@ -113,33 +107,22 @@ func (c *Client) getJSON(ctx context.Context, endpoint string, query url.Values,
 	return nil
 }
 
-func (c *Client) doJSON(ctx context.Context, method, endpoint string, payload any, op string) (*Post, error) {
-	body, err := json.Marshal(payload)
+func (c *Client) getResource(ctx context.Context, endpoint string, query url.Values, op string, out any) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
-		return nil, fmt.Errorf("%s: marshal request: %w", op, err)
+		return fmt.Errorf("%s: build request: %s", op, redactSecrets(err.Error()))
 	}
+	if len(query) > 0 {
+		req.URL.RawQuery = query.Encode()
+	}
+	return c.doAPI(req, op, notFoundOn404, out)
+}
+
+func (c *Client) sendJSON(ctx context.Context, method, endpoint, op string, body []byte, out any) error {
 	req, err := http.NewRequestWithContext(ctx, method, endpoint, bytes.NewReader(body))
 	if err != nil {
-		return nil, fmt.Errorf("%s: build request: %s", op, redactSecrets(err.Error()))
+		return fmt.Errorf("%s: build request: %s", op, redactSecrets(err.Error()))
 	}
-	req.Header.Set("Authorization", c.authHeader())
 	req.Header.Set("Content-Type", "application/json")
-
-	resp, err := c.client.Do(req)
-	if err != nil {
-		return nil, wrapTransportError(op, req.URL, err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, c.httpStatusError(op, req.URL, resp)
-	}
-
-	var post Post
-	if err := decodeResponse(resp.Body, &post); err != nil {
-		return nil, fmt.Errorf("%s via %s: decode response: %w", op, safeURL(req.URL), err)
-	}
-	if post.Number <= 0 {
-		return nil, fmt.Errorf("%s: invalid post number", op)
-	}
-	return &post, nil
+	return c.doAPI(req, op, httpErrorOn404, out)
 }

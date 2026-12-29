@@ -29,9 +29,9 @@ func NewValidationError(issues []string) *ValidationError {
 	}
 }
 
-// ErrNotFound indicates that a post lookup found no matching post, or that a
-// revision lookup found no matching post or revision: esa.io answers all of
-// these cases with HTTP 404.
+// ErrNotFound identifies an explicitly empty SearchByCategory result or
+// HTTP 404 from GetPost, ListRevisions, GetRevision or CompareRevisions.
+// HTTP 404 from a search or write does not wrap ErrNotFound.
 var ErrNotFound = errors.New("esa: post or revision not found")
 
 func (c *Client) httpStatusError(op string, endpoint *url.URL, resp *http.Response) error {

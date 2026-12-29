@@ -3,8 +3,9 @@ package esa
 import (
 	"context"
 	"fmt"
-	"io"
 	"net/http"
+	"net/url"
+	"strconv"
 )
 
 const (
@@ -62,29 +63,13 @@ func normalizeSearchPostsInput(in SearchPostsInput) (SearchPostsInput, error) {
 // An incomplete or contradictory response is not evidence that a post is absent.
 func (c *Client) SearchByCategory(ctx context.Context, category string) (*Post, error) {
 	op := fmt.Sprintf("esa.io search by category %q", category)
-	endpoint := c.postsURL()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
-	if err != nil {
-		return nil, fmt.Errorf("%s: build request: %s", op, redactSecrets(err.Error()))
+	query := url.Values{
+		"q":        {fmt.Sprintf(`category:"%s"`, category)},
+		"per_page": {"1"},
 	}
-	query := req.URL.Query()
-	query.Set("q", fmt.Sprintf("category:\"%s\"", category))
-	query.Set("per_page", "1")
-	req.URL.RawQuery = query.Encode()
-	req.Header.Set("Authorization", c.authHeader())
-
-	resp, err := c.client.Do(req)
+	result, err := c.search(ctx, op, query, true)
 	if err != nil {
-		return nil, wrapTransportError(op, req.URL, err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, c.httpStatusError(op, req.URL, resp)
-	}
-
-	result, err := decodeSearchResponse(resp.Body, true)
-	if err != nil {
-		return nil, fmt.Errorf("%s via %s: decode response: %w", op, safeURL(req.URL), err)
+		return nil, err
 	}
 	if result.TotalCount == 0 {
 		return nil, fmt.Errorf("%s: %w", op, ErrNotFound)
@@ -99,47 +84,48 @@ func (c *Client) SearchPosts(ctx context.Context, input SearchPostsInput) (*Sear
 		return nil, fmt.Errorf("esa.io search posts: %w", err)
 	}
 	op := fmt.Sprintf("esa.io search posts q=%q", input.Query)
+	query := url.Values{
+		"page":     {strconv.Itoa(input.Page)},
+		"per_page": {strconv.Itoa(input.PerPage)},
+		"sort":     {input.Sort},
+		"order":    {input.Order},
+	}
+	if input.Query != "" {
+		query.Set("q", input.Query)
+	}
+	return c.search(ctx, op, query, input.Page == 1)
+}
+
+// Alias the anonymous wire shape to preserve json.UnmarshalTypeError.Struct.
+type searchResponse = struct {
+	Posts      []postResponse `json:"posts"`
+	TotalCount *int           `json:"total_count"`
+	Page       int            `json:"page"`
+	PerPage    int            `json:"per_page"`
+}
+
+func (c *Client) search(ctx context.Context, op string, params url.Values, firstPage bool) (*SearchResult, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.postsURL(), nil)
 	if err != nil {
 		return nil, fmt.Errorf("%s: build request: %s", op, redactSecrets(err.Error()))
 	}
 	query := req.URL.Query()
-	if input.Query != "" {
-		query.Set("q", input.Query)
+	for key, values := range params {
+		query[key] = values
 	}
-	query.Set("page", fmt.Sprintf("%d", input.Page))
-	query.Set("per_page", fmt.Sprintf("%d", input.PerPage))
-	query.Set("sort", input.Sort)
-	query.Set("order", input.Order)
 	req.URL.RawQuery = query.Encode()
-	req.Header.Set("Authorization", c.authHeader())
-
-	resp, err := c.client.Do(req)
-	if err != nil {
-		return nil, wrapTransportError(op, req.URL, err)
+	var wire searchResponse
+	if err := c.doAPI(req, op, httpErrorOn404, &wire); err != nil {
+		return nil, err
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, c.httpStatusError(op, req.URL, resp)
-	}
-
-	result, err := decodeSearchResponse(resp.Body, input.Page == 1)
+	result, err := searchResult(wire, firstPage)
 	if err != nil {
 		return nil, fmt.Errorf("%s via %s: decode response: %w", op, safeURL(req.URL), err)
 	}
 	return result, nil
 }
 
-func decodeSearchResponse(reader io.Reader, firstPage bool) (*SearchResult, error) {
-	var wire struct {
-		Posts      []postResponse `json:"posts"`
-		TotalCount *int           `json:"total_count"`
-		Page       int            `json:"page"`
-		PerPage    int            `json:"per_page"`
-	}
-	if err := decodeResponse(reader, &wire); err != nil {
-		return nil, err
-	}
+func searchResult(wire searchResponse, firstPage bool) (*SearchResult, error) {
 	// An empty page after the first is possible even with a positive count.
 	if wire.Posts == nil || wire.TotalCount == nil || *wire.TotalCount < len(wire.Posts) ||
 		(firstPage && *wire.TotalCount > 0 && len(wire.Posts) == 0) {
