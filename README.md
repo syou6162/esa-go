@@ -45,6 +45,13 @@ go test ./scratchpad -run '^$' -fuzz '^FuzzEntryRoundTrip$' -fuzztime=30s
 
 失敗時は Go が出力した再現コマンドで入力を確認し、修正と一緒に `testdata/fuzz` の反例か、読みやすい回帰テストを残してください。
 
+### CI と追加の検証
+
+- PR と main への push で通常のテストに加えて `go test -race ./...` を実行します。PR では `apidiff` でマージ先とマージ予定のコードを比較し、公開 API に非互換な差分があれば失敗します。入力の扱いなどの振る舞いは回帰テストで確認します。
+- scratchpad、textstyle、go.mod、go.sum またはワークフローの変更時に `go test -run '^$' -bench . -benchmem -benchtime=500ms ./scratchpad ./textstyle` を実行します。所要時間と割り当て量はジョブのログで比較できます。時間の揺れによる合否判定は行いません。
+- [Extended tests](https://github.com/syou6162/esa-go/actions/workflows/deep-tests.yml) は毎週月曜 03:17 (JST) と手動実行時に各 fuzz target を 60 秒探索します。このワークフローを変更する PR では各 5 秒です。失敗入力は `fuzz-reproducers` に保存します。
+- 同じワークフローで Gremlins によるミューテーションテストを実行します。検出率が 90% 未満の場合や実行エラー、タイムアウトがある場合は失敗します。`mutation-results` の未検出箇所を確認し、挙動が変わる場合はテストを追加します。判定値は初回の検出率 (約 98%) に余裕を持たせたものです。
+
 ## ライセンス
 
 MIT License（[LICENSE](./LICENSE) を参照）

@@ -31,7 +31,7 @@ func TestSearchByCategory(t *testing.T) {
 		}))
 		defer srv.Close()
 
-		client := NewClient("example-team", "dummy-token", WithBaseURL(srv.URL+"/v1"), WithHTTPClient(srv.Client()))
+		client := NewClient("example-team", "dummy-token", WithBaseURL(srv.URL+"/v1"), WithHTTPClient(localHTTPClient(srv)))
 		post, err := client.SearchByCategory(context.Background(), "example/category/2025/05/03")
 		if err != nil {
 			t.Fatalf("SearchByCategory: %v", err)
@@ -256,7 +256,7 @@ func TestTransportErrorRedactsPresignedURLAndPreservesCause(t *testing.T) {
 	}
 	client := NewClient("example-team", "dummy-token",
 		WithBaseURL(srv.URL),
-		WithHTTPClient(&http.Client{Transport: presignedErrorTransport{base: srv.Client().Transport}}),
+		WithHTTPClient(&http.Client{Transport: presignedErrorTransport{base: localHTTPClient(srv).Transport}}),
 	)
 	_, err := client.UploadFile(context.Background(), filePath)
 	if err == nil {
@@ -308,7 +308,7 @@ func TestResponseBodyReadFailure(t *testing.T) {
 	defer srv.Close()
 
 	client := NewClient("example-team", "dummy-token", WithBaseURL(srv.URL), WithHTTPClient(&http.Client{
-		Transport: failingBodyTransport{base: srv.Client().Transport},
+		Transport: failingBodyTransport{base: localHTTPClient(srv).Transport},
 	}))
 	_, err := client.SearchPosts(context.Background(), SearchPostsInput{})
 	if err == nil || !strings.Contains(err.Error(), "read failed") || !strings.Contains(err.Error(), "status 500") {
@@ -851,7 +851,7 @@ func TestTeamNameIsEscapedInPath(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	_, _ = NewClient("example/team", "dummy-token", WithBaseURL(srv.URL), WithHTTPClient(srv.Client())).SearchPosts(context.Background(), SearchPostsInput{})
+	_, _ = NewClient("example/team", "dummy-token", WithBaseURL(srv.URL), WithHTTPClient(localHTTPClient(srv))).SearchPosts(context.Background(), SearchPostsInput{})
 	if !strings.Contains(gotEscapedPath, "example%2Fteam") {
 		t.Errorf("escaped path = %q", gotEscapedPath)
 	}
@@ -1205,7 +1205,7 @@ func noRequestClient(t *testing.T) *Client {
 }
 
 func testClient(srv *httptest.Server) *Client {
-	return NewClient("example-team", "dummy-token", WithBaseURL(srv.URL), WithHTTPClient(srv.Client()))
+	return NewClient("example-team", "dummy-token", WithBaseURL(srv.URL), WithHTTPClient(localHTTPClient(srv)))
 }
 
 func jsonCaptureHandler(target *map[string]any, response string) http.Handler {

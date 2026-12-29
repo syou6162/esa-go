@@ -12,9 +12,14 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    env:
+      BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
 
       - name: Set up Go
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
@@ -27,8 +32,41 @@ jobs:
       - name: Run go vet
         run: go vet ./...
 
-      - name: Run tests
+      - name: Run tests, properties and fuzz seeds
         run: go test ./...
+
+      - name: Check for data races
+        run: go test -race ./...
 
       - name: Build packages
         run: go build ./...
+
+      - name: Check public API compatibility
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GOBIN="$RUNNER_TEMP/bin"
+          go install golang.org/x/exp/cmd/apidiff@v0.0.0-20261221221335-b60be12c2001
+          git worktree add --detach "$RUNNER_TEMP/base" "$BASE_SHA"
+          # Compare the proposed merge with its base, even if the branch is behind.
+          (cd "$RUNNER_TEMP/base" && "$GOBIN/apidiff" -m -w "$RUNNER_TEMP/base.api" github.com/syou6162/esa-go)
+          "$GOBIN/apidiff" -m -w "$RUNNER_TEMP/head.api" github.com/syou6162/esa-go
+          # apidiff exits successfully even when it reports breaking changes.
+          "$GOBIN/apidiff" -m -incompatible "$RUNNER_TEMP/base.api" "$RUNNER_TEMP/head.api" > "$RUNNER_TEMP/breaking.txt"
+          cat "$RUNNER_TEMP/breaking.txt"
+          test ! -s "$RUNNER_TEMP/breaking.txt"
+
+      - name: Benchmark scratchpad on related changes
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Compare the PR merge result or the whole push. Run on a missing base.
+          if git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
+            changed=$(git diff --name-only "$BASE_SHA" HEAD -- scratchpad textstyle go.mod go.sum .github/workflows)
+            if [[ -z "$changed" ]]; then
+              echo "No benchmark inputs changed."
+              exit 0
+            fi
+          fi
+          go test -run '^$' -bench . -benchmem -benchtime=500ms ./scratchpad ./textstyle

@@ -37,7 +37,7 @@ func TestCreatePostInFlightCancellation(t *testing.T) {
 					<-r.Context().Done()
 					return nil, r.Context().Err()
 				})
-				c := NewClient("test", "", WithHTTPClient(&http.Client{Timeout: time.Second, Transport: transport}))
+				c := NewClient("test", "", WithBaseURL("http://127.0.0.1:0"), WithHTTPClient(&http.Client{Timeout: time.Second, Transport: transport}))
 				post, err := c.CreatePost(ctx, CreatePostInput{Name: "memo"})
 				if post != nil || !errors.Is(err, cause) || calls != 1 {
 					t.Fatalf("CreatePost = %#v, %v, calls = %d; want nil, %v and one call", post, err, calls, cause)

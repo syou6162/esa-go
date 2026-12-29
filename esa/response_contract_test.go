@@ -72,7 +72,7 @@ func TestNotFoundSurvivesBodyReadFailure(t *testing.T) {
 	srv := httptest.NewServer(notFoundHandler())
 	defer srv.Close()
 	client := NewClient("example-team", "", WithBaseURL(srv.URL), WithHTTPClient(&http.Client{
-		Transport: failingBodyTransport{base: srv.Client().Transport},
+		Transport: failingBodyTransport{base: localHTTPClient(srv).Transport},
 	}))
 	_, err := client.GetPost(t.Context(), 42)
 	if !errors.Is(err, ErrNotFound) || !strings.Contains(err.Error(), "read failed") {
