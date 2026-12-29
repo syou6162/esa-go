@@ -49,6 +49,22 @@ jobs:
           export GOBIN="$RUNNER_TEMP/bin"
           go install golang.org/x/exp/cmd/apidiff@v0.0.0-20261221221335-b60be12c2001
           git worktree add --detach "$RUNNER_TEMP/base" "$BASE_SHA"
+          # apidiff matches packages by path. Imports without aliases also
+          # depend on the declared name. Allow additions, reject losses.
+          export LC_ALL=C
+          public_packages() {
+            go list -f '{{.ImportPath}} {{.Name}}' ./... |
+              awk '$1 !~ /(^|\/)internal(\/|$)/ && $2 != "main"' | sort
+          }
+          (cd "$RUNNER_TEMP/base" && public_packages) > "$RUNNER_TEMP/base.packages"
+          public_packages > "$RUNNER_TEMP/head.packages"
+          comm -23 "$RUNNER_TEMP/base.packages" "$RUNNER_TEMP/head.packages" > "$RUNNER_TEMP/missing.txt"
+          if [[ -s "$RUNNER_TEMP/missing.txt" ]]; then
+            echo "Removed or renamed public packages (original import path and name):"
+            cat "$RUNNER_TEMP/missing.txt"
+            exit 1
+          fi
+
           # Compare the proposed merge with its base, even if the branch is behind.
           (cd "$RUNNER_TEMP/base" && "$GOBIN/apidiff" -m -w "$RUNNER_TEMP/base.api" github.com/syou6162/esa-go)
           "$GOBIN/apidiff" -m -w "$RUNNER_TEMP/head.api" github.com/syou6162/esa-go
