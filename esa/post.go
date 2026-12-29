@@ -2,6 +2,7 @@ package esa
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 )
@@ -143,27 +144,9 @@ func (c *Client) GetPost(ctx context.Context, postNumber int) (*Post, error) {
 		return nil, fmt.Errorf("esa.io get post %d: invalid input: %w", postNumber, err)
 	}
 	op := fmt.Sprintf("esa.io get post %d", postNumber)
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.postURL(postNumber), nil)
-	if err != nil {
-		return nil, fmt.Errorf("%s: build request: %s", op, redactSecrets(err.Error()))
-	}
-	req.Header.Set("Authorization", c.authHeader())
-
-	resp, err := c.client.Do(req)
-	if err != nil {
-		return nil, wrapTransportError(op, req.URL, err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		if resp.StatusCode == http.StatusNotFound {
-			return nil, c.notFoundStatusError(op, req.URL, resp)
-		}
-		return nil, c.httpStatusError(op, req.URL, resp)
-	}
-
 	var result postResponse
-	if err := decodeResponse(resp.Body, &result); err != nil {
-		return nil, fmt.Errorf("%s via %s: decode response: %w", op, safeURL(req.URL), err)
+	if err := c.getResource(ctx, c.postURL(postNumber), nil, op, &result); err != nil {
+		return nil, err
 	}
 	post, err := result.post()
 	if err != nil {
@@ -175,23 +158,44 @@ func (c *Client) GetPost(ctx context.Context, postNumber int) (*Post, error) {
 	return &post, nil
 }
 
+// Nil omits a field. Pointers preserve explicit false, empty strings and
+// empty arrays, which the API treats differently from omitted fields.
+type postFields struct {
+	BodyMD   *string   `json:"body_md,omitempty"`
+	Category *string   `json:"category,omitempty"`
+	Message  *string   `json:"message,omitempty"`
+	Name     *string   `json:"name,omitempty"`
+	Tags     *[]string `json:"tags,omitempty"`
+	WIP      *bool     `json:"wip,omitempty"`
+}
+
+func (c *Client) writePost(ctx context.Context, method, endpoint, op string, fields postFields) (*Post, error) {
+	body, err := json.Marshal(struct {
+		Post postFields `json:"post"`
+	}{Post: fields})
+	if err != nil {
+		return nil, fmt.Errorf("%s: marshal request: %w", op, err)
+	}
+	var post Post
+	if err := c.sendJSON(ctx, method, endpoint, op, body, &post); err != nil {
+		return nil, err
+	}
+	if post.Number <= 0 {
+		return nil, fmt.Errorf("%s: invalid post number", op)
+	}
+	return &post, nil
+}
+
 // CreatePost creates a post, including its body, tags, message, and WIP flag.
 func (c *Client) CreatePost(ctx context.Context, in CreatePostInput) (*Post, error) {
 	if err := validateCreatePostInput(in); err != nil {
 		return nil, fmt.Errorf("esa.io create post: invalid input: %w", err)
 	}
-	payload := map[string]any{
-		"post": map[string]any{
-			"name":     in.Name,
-			"category": in.Category,
-			"body_md":  in.BodyMD,
-			"wip":      in.WIP,
-			"tags":     tagsOrEmpty(in.Tags),
-			"message":  in.Message,
-		},
-	}
 	op := fmt.Sprintf("esa.io create post name=%q category=%q", in.Name, in.Category)
-	return c.postJSON(ctx, c.postsURL(), payload, op)
+	return c.writePost(ctx, http.MethodPost, c.postsURL(), op, postFields{
+		Name: &in.Name, Category: &in.Category, BodyMD: &in.BodyMD,
+		WIP: &in.WIP, Tags: postTags(in.Tags), Message: &in.Message,
+	})
 }
 
 // UpdatePost updates a post body and tags together.
@@ -199,15 +203,10 @@ func (c *Client) UpdatePost(ctx context.Context, in UpdatePostInput) (*Post, err
 	if err := validatePostNumber(in.PostNumber); err != nil {
 		return nil, fmt.Errorf("esa.io update post %d: invalid input: %w", in.PostNumber, err)
 	}
-	payload := map[string]any{
-		"post": map[string]any{
-			"body_md": in.BodyMD,
-			"tags":    tagsOrEmpty(in.Tags),
-			"message": in.Message,
-		},
-	}
 	op := fmt.Sprintf("esa.io update post %d", in.PostNumber)
-	return c.patchJSON(ctx, c.postURL(in.PostNumber), payload, op)
+	return c.writePost(ctx, http.MethodPatch, c.postURL(in.PostNumber), op, postFields{
+		BodyMD: &in.BodyMD, Tags: postTags(in.Tags), Message: &in.Message,
+	})
 }
 
 // UpdatePostBodyOnly updates only the body and message; it does not send tags.
@@ -215,14 +214,10 @@ func (c *Client) UpdatePostBodyOnly(ctx context.Context, in UpdatePostBodyOnlyIn
 	if err := validatePostNumber(in.PostNumber); err != nil {
 		return nil, fmt.Errorf("esa.io update post %d body only: invalid input: %w", in.PostNumber, err)
 	}
-	payload := map[string]any{
-		"post": map[string]any{
-			"body_md": in.BodyMD,
-			"message": in.Message,
-		},
-	}
 	op := fmt.Sprintf("esa.io update post %d body only", in.PostNumber)
-	return c.patchJSON(ctx, c.postURL(in.PostNumber), payload, op)
+	return c.writePost(ctx, http.MethodPatch, c.postURL(in.PostNumber), op, postFields{
+		BodyMD: &in.BodyMD, Message: &in.Message,
+	})
 }
 
 // UpdatePostName updates a post name and sends wip=false without body or tags.
@@ -230,15 +225,10 @@ func (c *Client) UpdatePostName(ctx context.Context, in UpdatePostNameInput) (*P
 	if err := validateUpdatePostNameInput(in); err != nil {
 		return nil, fmt.Errorf("esa.io update post %d name=%q: invalid input: %w", in.PostNumber, in.Name, err)
 	}
-	payload := map[string]any{
-		"post": map[string]any{
-			"name":    in.Name,
-			"message": in.Message,
-			"wip":     false,
-		},
-	}
 	op := fmt.Sprintf("esa.io update post %d name=%q", in.PostNumber, in.Name)
-	return c.patchJSON(ctx, c.postURL(in.PostNumber), payload, op)
+	return c.writePost(ctx, http.MethodPatch, c.postURL(in.PostNumber), op, postFields{
+		Name: &in.Name, Message: &in.Message, WIP: new(false),
+	})
 }
 
 // UpdateTags replaces the tags on an existing post and records the change message.
@@ -246,21 +236,17 @@ func (c *Client) UpdateTags(ctx context.Context, in UpdateTagsInput) (*Post, err
 	if err := validatePostNumber(in.PostNumber); err != nil {
 		return nil, fmt.Errorf("esa.io update tags post %d: invalid input: %w", in.PostNumber, err)
 	}
-	payload := map[string]any{
-		"post": map[string]any{
-			"tags":    tagsOrEmpty(in.Tags),
-			"message": in.Message,
-		},
-	}
 	op := fmt.Sprintf("esa.io update tags post %d", in.PostNumber)
-	return c.patchJSON(ctx, c.postURL(in.PostNumber), payload, op)
+	return c.writePost(ctx, http.MethodPatch, c.postURL(in.PostNumber), op, postFields{
+		Tags: postTags(in.Tags), Message: &in.Message,
+	})
 }
 
-func tagsOrEmpty(tags []string) []string {
+func postTags(tags []string) *[]string {
 	if tags == nil {
-		return []string{}
+		tags = []string{}
 	}
-	return tags
+	return &tags
 }
 
 // Keep presence checks local to API reads. An explicitly empty body is valid,

@@ -1,12 +1,15 @@
 package esa
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -109,4 +112,30 @@ func FuzzSafeURL(f *testing.F) {
 			t.Error("redaction must retain only the endpoint and leave the request untouched")
 		}
 	})
+}
+
+// Clients can inspect decoding failures through errors.As. Keep the
+// original field paths without exposing new internal type names.
+func TestJSONTypeErrorContext(t *testing.T) {
+	check := func(err error, field string) {
+		t.Helper()
+		var typeErr *json.UnmarshalTypeError
+		if !errors.As(err, &typeErr) || typeErr.Struct != "" || typeErr.Field != field {
+			t.Fatalf("want type error for %q on anonymous response, got %v", field, err)
+		}
+	}
+
+	c := responseClient(t, `{"total_count":"bad","posts":[]}`)
+	_, err := c.SearchByCategory(t.Context(), "test")
+	check(err, "total_count")
+	_, err = c.SearchPosts(t.Context(), SearchPostsInput{})
+	check(err, "total_count")
+
+	c = responseClient(t, `{"form":false}`)
+	path := filepath.Join(t.TempDir(), "memo.txt")
+	if err := os.WriteFile(path, []byte("memo"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	_, err = c.UploadFile(t.Context(), path)
+	check(err, "form")
 }
