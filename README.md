@@ -29,6 +29,16 @@ go build ./...
 
 `gofmt -l .` の出力が空であること、`go vet` / `go test` / `go build` がエラーなく完了することを確認してください。
 
+### プロパティテストと fuzzing
+
+`go test ./...` では、各 fuzz test の固定入力も検証します。追加の入力を探索するときは対象を一つ指定します。たとえば本文を保存して読み直したときに、改行の正規化を除いて本文・ID・順序が保たれることを次のコマンドで検証できます。
+
+```bash
+go test ./scratchpad -run '^$' -fuzz '^FuzzEntryRoundTrip$' -fuzztime=30s
+```
+
+失敗時は Go が出力した再現コマンドで入力を確認し、修正と一緒に `testdata/fuzz` の反例か、読みやすい回帰テストを残してください。
+
 ## ライセンス
 
 MIT License（[LICENSE](./LICENSE) を参照）

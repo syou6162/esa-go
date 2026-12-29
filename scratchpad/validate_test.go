@@ -131,6 +131,7 @@ func TestValidateTitleIssues(t *testing.T) {
 		{"slash", "title/path", "スラッシュ"},
 		{"fullwidth space", "title　name", "全角スペース"},
 		{"leading symbol", "#title", "先頭"},
+		{"leading emoji", "🏓メモ", "先頭"},
 		{"period", "title.name", "ピリオド"},
 		{"full stop", "title。name", "ピリオド"},
 		{"punctuation", "what?!", "感嘆符"},

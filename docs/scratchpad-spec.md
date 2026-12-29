@@ -32,9 +32,9 @@ scratchpad の本文は、esa.io の Web UI で人間がそのまま読める Ma
 
 anchor の後には半角スペースを一つ置き、その後に entry の text を続けます。text 内の newline は保持します。
 
-entry 同士は separator line で区切ります。serialize された各 entry の末尾には `\n\n---` を置き、複数 entry の間にはさらに `\n\n` を置きます。そのため、separator は本文上では水平線の行として現れ、parser は `\n---` を entry boundary として認識します。末尾には serialize によって空の block が生じますが、parser はそれを許容します。
+entry 同士は separator line で区切ります。serialize された各 entry の末尾には `\n\n---` を置き、複数 entry の間にはさらに `\n\n` を置きます。そのため、separator は本文上では水平線の行として現れ、parser は `\n---` を entry boundary として認識します。行頭が `---` でも、後述の表の区切り行は本文として保持します。`---` の直後に改行なしで次の anchor が続く既存の形式も、次のメモの本文に `|` が含まれていても別の entry として読み取ります。末尾には serialize によって空の block が生じますが、parser はそれを許容します。
 
-実装上の parser は CRLF と CR を LF に正規化してから entry を分割します。anchor がない block、anchor の ID が不正な block、許可されない構造は parse error になります。
+parser は CRLF と CR を LF に正規化してから entry を分割します。text が単独の CR で終わる場合、serialize 時にその CR を CRLF にしてから separator を付け、text 末尾の改行を保持します。anchor がない block、anchor の ID が不正な block、許可されない構造は parse error になります。
 
 parse と serialize は entry の TimestampID と text、および TimestampID 降順の不変条件を保持します。入力の改行を LF に正規化することや separator を canonical な形で出力することは許可されますが、parse した entry の text を別の内容へ変換してはいけません。従って、許可された本文を parse して serialize した結果は byte-for-byte の同一性ではなく、entry の値と domain 上の順序を保つ round-trip になります。
 
@@ -91,11 +91,13 @@ entry format 固有のルールとして、次を reject します。
 - 本文全体の先頭（システムが anchor を連結する位置）の `HH:MM` のような時刻
 - 本文全体の先頭（システムが anchor を連結する位置）の `- ` または `* ` の list marker
 
-`---` は entry 同士を分ける separator として使うため、本文には書けません。ただし table row の一部として使われる separator は例外で、table の cell 区切りを含む行は reject しません。
+`---` は entry 同士の separator として予約しています。行頭の `---` を本文として扱うのは、`--- | ---` や `--- | :---: | ---: |` のような表の区切り行に限ります。行に `|` があり、各セルは前後のスペースとタブを除くと1個以上のハイフンと任意の両端のコロンだけで構成されます。末尾の `|` は省略できます。表のセル内にある `---` は従来どおり使用できます。
+
+`--- note | draft` のように区切りに文字を追記した行はエラーになります。行頭の `---` を表の区切り行として読み飛ばした後、同じ entry の後続行の先頭に別の anchor が現れた場合も、メモ同士の区切りが欠けた可能性があるためエラーにします。これにより、前のメモの更新で後のメモが失われることを防ぎます。
 
 時刻表記と list marker はどちらも entry の先頭に anchor を連結する format の制約なので、検証対象は本文全体の先頭だけです。2 行目以降に時刻表記や list marker があっても reject しません。
 
-validation は入力を別の本文へ変換するものではありません。禁止される構造を見つけたら具体的な validation error を返し、入力 text 自体は保持します。
+validation でも parser と同様に CRLF、CR、LF をそれぞれ一つの改行とみなします。禁止される構造があれば具体的な validation error を返します。`ParsePostText` が受理した本文は元の改行を含めてそのまま保持します。
 
 ## タイトルの validation
 
