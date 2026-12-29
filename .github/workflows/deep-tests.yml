@@ -1,0 +1,81 @@
+name: Extended tests
+
+on:
+  schedule:
+    - cron: '17 18 * * 0' # Monday 03:17 JST
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/deep-tests.yml
+
+permissions:
+  contents: read
+
+jobs:
+  fuzz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+
+      - name: Explore each fuzz target
+        env:
+          FUZZ_TIME: ${{ github.event_name == 'pull_request' && '5s' || '60s' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          packages=$(go list ./...)
+          count=0
+          for pkg in $packages; do
+            tests=$(go test -list '^Fuzz' "$pkg")
+            while read -r target; do
+              [[ "$target" == Fuzz* ]] || continue
+              echo "Fuzzing $pkg $target"
+              go test -run '^$' -fuzz "^$target$" -fuzztime="$FUZZ_TIME" "$pkg"
+              count=$((count + 1))
+            done <<< "$tests"
+          done
+          test "$count" -gt 0
+
+      - name: Preserve failing inputs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-reproducers
+          path: '**/testdata/fuzz/**'
+          if-no-files-found: ignore
+
+  mutation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+
+      - name: Check mutation test efficacy
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GOBIN="$RUNNER_TEMP/bin"
+          go install github.com/go-gremlins/gremlins/cmd/gremlins@v0.10.2
+          "$GOBIN/gremlins" unleash --schemata --test-selection=false \
+            --workers=2 --test-cpu=1 --timeout-min=10s --output-statuses=lcte \
+            --threshold-efficacy=90 --fail-on=errored,timed-out \
+            -o "$RUNNER_TEMP/mutations.json" ./...
+
+      - name: Preserve mutation results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutation-results
+          path: ${{ runner.temp }}/mutations.json
+          if-no-files-found: error

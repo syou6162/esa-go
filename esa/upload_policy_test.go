@@ -35,7 +35,7 @@ func TestUploadFileRejectsInvalidPolicyBeforeUpload(t *testing.T) {
 			}
 			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(bytes.NewReader(body))}, nil
 		})
-		c := NewClient("test", "", WithHTTPClient(&http.Client{Transport: transport}))
+		c := NewClient("test", "", WithBaseURL("http://127.0.0.1:0"), WithHTTPClient(&http.Client{Transport: transport}))
 		got, err := c.UploadFile(t.Context(), path)
 		if got != "" || err == nil || calls != 1 {
 			t.Fatalf("expected a failed policy and no storage request, calls = %d", calls)
