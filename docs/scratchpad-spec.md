@@ -24,6 +24,8 @@ scratchpad の本文は、esa.io の Web UI で人間がそのまま読める Ma
 
 ## 本文フォーマット
 
+本文の読み書きは [body.go](../scratchpad/body.go)、メモの検索・編集は [entries.go](../scratchpad/entries.go)、ID の衝突回避は [timestamp_collision.go](../scratchpad/timestamp_collision.go) に実装しています。
+
 各 entry は次の形で表します。
 
 ```text
@@ -63,7 +65,7 @@ TimestampID の生成関数は渡された `time.Time` を使って ID を作る
 
 新規の entry に使いたい ID が既に存在する場合は、`MakeUniqueTimestamp` が numeric ID を最小限だけ増分して、parse 可能で未使用の ID を選びます。
 
-候補を探している間に時・分・秒の範囲を超えるなど parse 不可能になった候補はスキップします。有限回数の候補を調べても未使用 ID が見つからない場合は error とします。
+元の ID に数値として 1 から 999,999 までを足した範囲で、時刻として有効かつ未使用の最小の ID を選びます。たとえば `123458999999` の次は `123459000000` です。一方、`123459999999` が使用済みの場合は、範囲内の候補がすべて不正な時刻になるためエラーを返します。次の分の `123500000000` には繰り上げません。
 
 この collision avoidance は entry data を壊さないための pure logic です。同じ post を複数の処理が同時に更新する場合の lock や cross-process coordination は含みません。
 
