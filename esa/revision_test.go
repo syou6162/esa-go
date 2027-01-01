@@ -256,10 +256,8 @@ func TestRollbackRevision(t *testing.T) {
 		}))
 		defer srv.Close()
 
-		wip := true
-		message := "revert oura summary"
 		post, err := testClient(srv).RollbackRevision(context.Background(), RollbackRevisionInput{
-			PostNumber: 42, RevisionNumber: 4, WIP: &wip, Message: &message,
+			PostNumber: 42, RevisionNumber: 4, WIP: new(true), Message: new("revert oura summary"),
 		})
 		if err != nil {
 			t.Fatalf("RollbackRevision: %v", err)
