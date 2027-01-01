@@ -1,7 +1,6 @@
 package esa
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -19,7 +18,7 @@ func TestHTTPErrorBodyLimit(t *testing.T) {
 		_, _ = io.WriteString(w, largeBody)
 	}))
 
-	_, err := testClient(srv).SearchPosts(context.Background(), SearchPostsInput{})
+	_, err := testClient(srv).SearchPosts(t.Context(), SearchPostsInput{})
 	if err == nil {
 		t.Fatal("SearchPosts: want error")
 	}
@@ -42,7 +41,7 @@ func TestResponseBodyReadFailure(t *testing.T) {
 	client := NewClient("example-team", "dummy-token", WithBaseURL(localTestURL), WithHTTPClient(&http.Client{
 		Transport: failingBodyTransport{base: localHTTPClient(srv).Transport},
 	}))
-	_, err := client.SearchPosts(context.Background(), SearchPostsInput{})
+	_, err := client.SearchPosts(t.Context(), SearchPostsInput{})
 	if err == nil || !strings.Contains(err.Error(), "read failed") || !strings.Contains(err.Error(), "status 500") {
 		t.Fatalf("err = %v", err)
 	}
@@ -77,7 +76,7 @@ func TestTeamNameIsEscapedInPath(t *testing.T) {
 		_, _ = w.Write([]byte(`{"posts":[],"total_count":0}`))
 	}))
 
-	_, _ = NewClient("example/team", "dummy-token", WithBaseURL(localTestURL), WithHTTPClient(localHTTPClient(srv))).SearchPosts(context.Background(), SearchPostsInput{})
+	_, _ = NewClient("example/team", "dummy-token", WithBaseURL(localTestURL), WithHTTPClient(localHTTPClient(srv))).SearchPosts(t.Context(), SearchPostsInput{})
 	if !strings.Contains(gotEscapedPath, "example%2Fteam") {
 		t.Errorf("escaped path = %q", gotEscapedPath)
 	}

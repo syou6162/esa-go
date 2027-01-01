@@ -1,7 +1,6 @@
 package esa
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -22,7 +21,7 @@ func TestGetPost(t *testing.T) {
 			_, _ = w.Write([]byte(`{"number":99,"name":"example title","body_md":""}`))
 		}))
 
-		post, err := testClient(srv).GetPost(context.Background(), 99)
+		post, err := testClient(srv).GetPost(t.Context(), 99)
 		if err != nil {
 			t.Fatalf("GetPost: %v", err)
 		}
@@ -40,7 +39,7 @@ func TestGetPost(t *testing.T) {
 	t.Run("invalid number", func(t *testing.T) {
 		client := noRequestClient(t)
 		for _, number := range []int{0, -1} {
-			if _, err := client.GetPost(context.Background(), number); err == nil {
+			if _, err := client.GetPost(t.Context(), number); err == nil {
 				t.Errorf("GetPost(%d): want error", number)
 			}
 		}
@@ -52,7 +51,7 @@ func TestGetPost(t *testing.T) {
 			_, _ = w.Write([]byte(`{"error":"not found"}`))
 		}))
 
-		_, err := testClient(srv).GetPost(context.Background(), 404)
+		_, err := testClient(srv).GetPost(t.Context(), 404)
 		if !errors.Is(err, ErrNotFound) {
 			t.Fatalf("err = %v, want ErrNotFound", err)
 		}
@@ -63,7 +62,7 @@ func TestGetPost(t *testing.T) {
 			_, _ = io.WriteString(w, "{")
 		}))
 
-		_, err := testClient(srv).GetPost(context.Background(), 7)
+		_, err := testClient(srv).GetPost(t.Context(), 7)
 		if err == nil || !strings.Contains(err.Error(), "get post 7") || !strings.Contains(err.Error(), "decode response") {
 			t.Fatalf("err = %v", err)
 		}
@@ -75,7 +74,7 @@ func TestGetPost(t *testing.T) {
 			_, _ = io.WriteString(w, `{"error":"internal"}`)
 		}))
 
-		_, err := testClient(srv).GetPost(context.Background(), 500)
+		_, err := testClient(srv).GetPost(t.Context(), 500)
 		if err == nil || !strings.Contains(err.Error(), "status 500") {
 			t.Fatalf("err = %v, want status 500", err)
 		}
@@ -90,7 +89,7 @@ func TestWritePayloads(t *testing.T) {
 		var payload map[string]any
 		srv := httptest.NewTestServer(t, jsonCaptureHandler(&payload, `{"number":1}`))
 
-		_, err := testClient(srv).CreatePost(context.Background(), CreatePostInput{
+		_, err := testClient(srv).CreatePost(t.Context(), CreatePostInput{
 			Name: "example title", Category: "example/category", BodyMD: "body", Message: "create",
 		})
 		if err != nil {
@@ -107,7 +106,7 @@ func TestWritePayloads(t *testing.T) {
 		var payload map[string]any
 		srv := httptest.NewTestServer(t, jsonCaptureHandler(&payload, `{"number":1}`))
 
-		_, err := testClient(srv).CreatePost(context.Background(), CreatePostInput{
+		_, err := testClient(srv).CreatePost(t.Context(), CreatePostInput{
 			Name: "example title", Category: "example/category", BodyMD: "body",
 			Message: "create", Tags: []string{"tag-a"}, WIP: true,
 		})
@@ -146,12 +145,12 @@ func TestWritePayloads(t *testing.T) {
 		}))
 
 		client := testClient(srv)
-		if _, err := client.UpdatePost(context.Background(), UpdatePostInput{
+		if _, err := client.UpdatePost(t.Context(), UpdatePostInput{
 			PostNumber: 2, BodyMD: "body", Message: "update", Tags: nil,
 		}); err != nil {
 			t.Fatalf("UpdatePost: %v", err)
 		}
-		if _, err := client.UpdatePostBodyOnly(context.Background(), UpdatePostBodyOnlyInput{
+		if _, err := client.UpdatePostBodyOnly(t.Context(), UpdatePostBodyOnlyInput{
 			PostNumber: 2, BodyMD: "new body", Message: "body only",
 		}); err != nil {
 			t.Fatalf("UpdatePostBodyOnly: %v", err)
@@ -186,7 +185,7 @@ func TestWritePayloads(t *testing.T) {
 		var payload map[string]any
 		srv := httptest.NewTestServer(t, jsonCaptureHandler(&payload, `{"number":3}`))
 
-		_, err := testClient(srv).UpdatePostName(context.Background(), UpdatePostNameInput{
+		_, err := testClient(srv).UpdatePostName(t.Context(), UpdatePostNameInput{
 			PostNumber: 3, Name: "new title", Message: "rename",
 		})
 		if err != nil {
@@ -217,7 +216,7 @@ func TestCreatePostWIPPropagation(t *testing.T) {
 
 	client := testClient(srv)
 	for _, want := range []bool{true, false} {
-		_, err := client.CreatePost(context.Background(), CreatePostInput{Name: "title", WIP: want})
+		_, err := client.CreatePost(t.Context(), CreatePostInput{Name: "title", WIP: want})
 		if err != nil {
 			t.Fatalf("CreatePost(WIP=%t): %v", want, err)
 		}
@@ -237,7 +236,7 @@ func TestWriteRequestMetadata(t *testing.T) {
 		_, _ = io.WriteString(w, `{"number":1}`)
 	}))
 
-	_, err := testClient(srv).CreatePost(context.Background(), CreatePostInput{Name: "title"})
+	_, err := testClient(srv).CreatePost(t.Context(), CreatePostInput{Name: "title"})
 	if err != nil {
 		t.Fatalf("CreatePost: %v", err)
 	}
@@ -258,7 +257,7 @@ func TestCreatePostRequiresName(t *testing.T) {
 func TestUpdatePostNameValidation(t *testing.T) {
 	client := noRequestClient(t)
 	for _, input := range []UpdatePostNameInput{{PostNumber: 1}, {Name: "title"}} {
-		if _, err := client.UpdatePostName(context.Background(), input); err == nil {
+		if _, err := client.UpdatePostName(t.Context(), input); err == nil {
 			t.Errorf("UpdatePostName(%+v): want error", input)
 		}
 	}
@@ -301,7 +300,7 @@ func TestUpdateTagsRequestContract(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			post, err := client.UpdateTags(context.Background(), UpdateTagsInput{
+			post, err := client.UpdateTags(t.Context(), UpdateTagsInput{
 				PostNumber: 100,
 				Tags:       tt.tags,
 				Message:    tt.message,
@@ -369,7 +368,7 @@ func TestUpdateTagsErrors(t *testing.T) {
 			_, _ = io.WriteString(w, `{"error":"forbidden"}`)
 		}))
 
-		post, err := testClient(srv).UpdateTags(context.Background(), UpdateTagsInput{PostNumber: 100, Tags: []string{"tag-a"}})
+		post, err := testClient(srv).UpdateTags(t.Context(), UpdateTagsInput{PostNumber: 100, Tags: []string{"tag-a"}})
 		if post != nil {
 			t.Errorf("post = %+v, want nil", post)
 		}
@@ -383,7 +382,7 @@ func TestUpdateTagsErrors(t *testing.T) {
 			_, _ = io.WriteString(w, "{")
 		}))
 
-		post, err := testClient(srv).UpdateTags(context.Background(), UpdateTagsInput{PostNumber: 100, Tags: []string{"tag-a"}})
+		post, err := testClient(srv).UpdateTags(t.Context(), UpdateTagsInput{PostNumber: 100, Tags: []string{"tag-a"}})
 		if post != nil {
 			t.Errorf("post = %+v, want nil", post)
 		}
@@ -403,28 +402,28 @@ func TestWriteOperationsRejectInvalidPostNumbers(t *testing.T) {
 			{
 				name: "UpdatePost",
 				call: func() error {
-					_, err := client.UpdatePost(context.Background(), UpdatePostInput{PostNumber: number, BodyMD: "body"})
+					_, err := client.UpdatePost(t.Context(), UpdatePostInput{PostNumber: number, BodyMD: "body"})
 					return err
 				},
 			},
 			{
 				name: "UpdatePostBodyOnly",
 				call: func() error {
-					_, err := client.UpdatePostBodyOnly(context.Background(), UpdatePostBodyOnlyInput{PostNumber: number, BodyMD: "body"})
+					_, err := client.UpdatePostBodyOnly(t.Context(), UpdatePostBodyOnlyInput{PostNumber: number, BodyMD: "body"})
 					return err
 				},
 			},
 			{
 				name: "UpdatePostName",
 				call: func() error {
-					_, err := client.UpdatePostName(context.Background(), UpdatePostNameInput{PostNumber: number, Name: "title"})
+					_, err := client.UpdatePostName(t.Context(), UpdatePostNameInput{PostNumber: number, Name: "title"})
 					return err
 				},
 			},
 			{
 				name: "UpdateTags",
 				call: func() error {
-					_, err := client.UpdateTags(context.Background(), UpdateTagsInput{PostNumber: number, Tags: []string{"tag-a"}})
+					_, err := client.UpdateTags(t.Context(), UpdateTagsInput{PostNumber: number, Tags: []string{"tag-a"}})
 					return err
 				},
 			},
