@@ -146,8 +146,8 @@ func TestUploadFileSizeLimit(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err := client.UploadFile(t.Context(), filePath)
-	var fileErr *FileTooLargeError
-	if !errors.As(err, &fileErr) {
+	fileErr, ok := errors.AsType[*FileTooLargeError](err)
+	if !ok {
 		t.Fatalf("UploadFile error = %v, want *FileTooLargeError", err)
 	}
 	if fileErr.Path != filePath || fileErr.Size != limit+1 || fileErr.Max != limit {

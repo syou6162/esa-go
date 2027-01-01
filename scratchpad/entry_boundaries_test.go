@@ -13,8 +13,8 @@ func TestMissingSeparatorCannotHideEntry(t *testing.T) {
 		for _, gap := range []string{"\n", "\n\n\n\n", "\n\n--\n\n", "\n\n ---\n\n", "\n<a id=\"42\" href=\"#42\">注</a> 補足\n"} {
 			gap = strings.ReplaceAll(gap, "\n", newline)
 			text := first.Text + gap + second.Body()
-			var validationErr *ValidationError
-			if _, err := ParsePostText(text); !errors.As(err, &validationErr) {
+			_, err := ParsePostText(text)
+			if _, ok := errors.AsType[*ValidationError](err); !ok {
 				t.Errorf("gap %q: ParsePostText error = %v, want *ValidationError", gap, err)
 			}
 			body := first.WithText(text).Body() + newline + newline + "---"

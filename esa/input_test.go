@@ -20,8 +20,7 @@ func TestParseTag(t *testing.T) {
 			if err == nil {
 				t.Fatalf("ParseTag(%q) succeeded", tt.input)
 			}
-			var validationErr *ValidationError
-			if !errors.As(err, &validationErr) {
+			if _, ok := errors.AsType[*ValidationError](err); !ok {
 				t.Fatalf("error = %T, want *ValidationError", err)
 			}
 			if err.Error() != tt.want {
@@ -80,8 +79,7 @@ func TestParsePostNumber(t *testing.T) {
 		if err.Error() != want {
 			t.Fatalf("error = %q, want %q", err, want)
 		}
-		var validationErr *ValidationError
-		if !errors.As(err, &validationErr) {
+		if _, ok := errors.AsType[*ValidationError](err); !ok {
 			t.Fatalf("error = %T, want *ValidationError", err)
 		}
 	}
@@ -106,8 +104,7 @@ func TestParseRevisionNumber(t *testing.T) {
 		if err.Error() != want {
 			t.Fatalf("error = %q, want %q", err, want)
 		}
-		var validationErr *ValidationError
-		if !errors.As(err, &validationErr) {
+		if _, ok := errors.AsType[*ValidationError](err); !ok {
 			t.Fatalf("error = %T, want *ValidationError", err)
 		}
 	}
