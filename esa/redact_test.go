@@ -63,8 +63,7 @@ func TestTransportErrorRedactsPresignedURLAndPreservesCause(t *testing.T) {
 	if strings.Contains(err.Error(), "upload-secret") || strings.Contains(err.Error(), "signature=") {
 		t.Fatalf("error leaked presigned URL: %v", err)
 	}
-	var urlErr *url.Error
-	if !errors.As(err, &urlErr) {
+	if _, ok := errors.AsType[*url.Error](err); !ok {
 		t.Fatalf("error = %T, want wrapped *url.Error", err)
 	}
 }

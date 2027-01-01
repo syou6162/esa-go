@@ -119,8 +119,7 @@ func FuzzSafeURL(f *testing.F) {
 func TestJSONTypeErrorContext(t *testing.T) {
 	check := func(err error, field string) {
 		t.Helper()
-		var typeErr *json.UnmarshalTypeError
-		if !errors.As(err, &typeErr) || typeErr.Struct != "" || typeErr.Field != field {
+		if typeErr, ok := errors.AsType[*json.UnmarshalTypeError](err); !ok || typeErr.Struct != "" || typeErr.Field != field {
 			t.Fatalf("want type error for %q on anonymous response, got %v", field, err)
 		}
 	}

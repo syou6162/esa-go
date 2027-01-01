@@ -23,8 +23,7 @@ func TestPostTitleUnicode(t *testing.T) {
 		'\u0301', '\u200B', '🏓',
 	} {
 		_, err := ParsePostTitle(string(first) + "メモ")
-		var invalid *ValidationError
-		if !errors.As(err, &invalid) {
+		if _, ok := errors.AsType[*ValidationError](err); !ok {
 			t.Errorf("title starting with %U: got %v, want *ValidationError", first, err)
 		}
 	}
