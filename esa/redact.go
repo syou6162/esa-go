@@ -9,7 +9,7 @@ func safeURL(endpoint *url.URL) string {
 	if endpoint == nil || endpoint.Scheme == "" || endpoint.Host == "" {
 		return "<unparseable-url>"
 	}
-	copyURL := *endpoint
+	copyURL := endpoint.Clone()
 	copyURL.RawQuery = ""
 	copyURL.Fragment = ""
 	copyURL.User = nil
