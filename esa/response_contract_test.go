@@ -19,11 +19,10 @@ func TestClientStatusBoundary(t *testing.T) {
 	// client accidentally accepting a 300 as success.
 	for _, status := range []int{299, 300} {
 		t.Run(fmt.Sprint(status), func(t *testing.T) {
-			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			srv := httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				w.WriteHeader(status)
 				_, _ = io.WriteString(w, `{"number":42,"body_md":"","posts":[{"number":42,"body_md":""}],"total_count":1,"revision":{"number":1,"body_md":""}}`)
 			}))
-			defer srv.Close()
 			c := testClient(srv)
 			ctx := t.Context()
 			check := func(op string, err error) {
@@ -51,7 +50,7 @@ func TestClientStatusBoundary(t *testing.T) {
 
 func TestPageSizeUpperBound(t *testing.T) {
 	const query = "日本語 + # ? & % ="
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		if q.Get("page") != "2" || q.Get("per_page") != "100" {
 			t.Errorf("pagination = %v", q)
@@ -61,7 +60,6 @@ func TestPageSizeUpperBound(t *testing.T) {
 		}
 		_, _ = io.WriteString(w, `{"total_count":0,"posts":[],"revisions":[]}`)
 	}))
-	defer srv.Close()
 	c := testClient(srv)
 	if _, err := c.SearchPosts(t.Context(), SearchPostsInput{Query: query, Page: 2, PerPage: 100}); err != nil {
 		t.Fatal(err)
@@ -72,9 +70,8 @@ func TestPageSizeUpperBound(t *testing.T) {
 }
 
 func TestNotFoundSurvivesBodyReadFailure(t *testing.T) {
-	srv := httptest.NewServer(notFoundHandler())
-	defer srv.Close()
-	client := NewClient("example-team", "", WithBaseURL(srv.URL), WithHTTPClient(&http.Client{
+	srv := httptest.NewTestServer(t, notFoundHandler())
+	client := NewClient("example-team", "", WithBaseURL(localTestURL), WithHTTPClient(&http.Client{
 		Transport: failingBodyTransport{base: localHTTPClient(srv).Transport},
 	}))
 	_, err := client.GetPost(t.Context(), 42)

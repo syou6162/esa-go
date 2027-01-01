@@ -132,11 +132,10 @@ func TestUploadFileSizeLimit(t *testing.T) {
 
 	// Stop at the policy request to avoid buffering a 50 MiB upload.
 	var policies atomic.Int32
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		policies.Add(1)
 		w.WriteHeader(http.StatusForbidden)
 	}))
-	defer srv.Close()
 	client := testClient(srv)
 	if _, err := client.UploadFile(t.Context(), filePath); err == nil || !strings.Contains(err.Error(), "status 403") {
 		t.Fatalf("file at limit should reach policy request, got %v", err)

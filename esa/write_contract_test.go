@@ -16,7 +16,7 @@ import (
 func checkWriteRequest(t *testing.T, method, path string, wantPost map[string]any, write func(*Client) (*Post, error)) {
 	t.Helper()
 	var writes atomic.Int32
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		writes.Add(1)
 		if r.Method != method || r.RequestURI != path {
 			t.Errorf("request = %s %s, want %s %s", r.Method, r.RequestURI, method, path)

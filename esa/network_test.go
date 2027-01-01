@@ -16,6 +16,10 @@ func TestMain(m *testing.M) {
 	m.Run()
 }
 
+// The in-memory server accepts any host. Use a loopback address so the
+// same network guard applies to both in-memory and TCP tests.
+const localTestURL = "http://127.0.0.1"
+
 func localHTTPClient(srv *httptest.Server) *http.Client {
 	c := *srv.Client()
 	c.Transport = loopbackOnly(c.Transport)

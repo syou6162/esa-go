@@ -14,14 +14,13 @@ import (
 func TestGetPost(t *testing.T) {
 	t.Run("success", func(t *testing.T) {
 		var gotAuth, gotMethod, gotPath string
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		srv := httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			gotAuth = r.Header.Get("Authorization")
 			gotMethod = r.Method
 			gotPath = r.URL.Path
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"number":99,"name":"example title","body_md":""}`))
 		}))
-		defer srv.Close()
 
 		post, err := testClient(srv).GetPost(context.Background(), 99)
 		if err != nil {
@@ -48,11 +47,10 @@ func TestGetPost(t *testing.T) {
 	})
 
 	t.Run("404 is not found", func(t *testing.T) {
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		srv := httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusNotFound)
 			_, _ = w.Write([]byte(`{"error":"not found"}`))
 		}))
-		defer srv.Close()
 
 		_, err := testClient(srv).GetPost(context.Background(), 404)
 		if !errors.Is(err, ErrNotFound) {
@@ -61,10 +59,9 @@ func TestGetPost(t *testing.T) {
 	})
 
 	t.Run("decode error includes operation", func(t *testing.T) {
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		srv := httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			_, _ = io.WriteString(w, "{")
 		}))
-		defer srv.Close()
 
 		_, err := testClient(srv).GetPost(context.Background(), 7)
 		if err == nil || !strings.Contains(err.Error(), "get post 7") || !strings.Contains(err.Error(), "decode response") {
@@ -73,11 +70,10 @@ func TestGetPost(t *testing.T) {
 	})
 
 	t.Run("non-404 non-2xx", func(t *testing.T) {
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		srv := httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusInternalServerError)
 			_, _ = io.WriteString(w, `{"error":"internal"}`)
 		}))
-		defer srv.Close()
 
 		_, err := testClient(srv).GetPost(context.Background(), 500)
 		if err == nil || !strings.Contains(err.Error(), "status 500") {
@@ -92,8 +88,7 @@ func TestGetPost(t *testing.T) {
 func TestWritePayloads(t *testing.T) {
 	t.Run("create normalizes nil tags", func(t *testing.T) {
 		var payload map[string]any
-		srv := httptest.NewServer(jsonCaptureHandler(&payload, `{"number":1}`))
-		defer srv.Close()
+		srv := httptest.NewTestServer(t, jsonCaptureHandler(&payload, `{"number":1}`))
 
 		_, err := testClient(srv).CreatePost(context.Background(), CreatePostInput{
 			Name: "example title", Category: "example/category", BodyMD: "body", Message: "create",
@@ -110,8 +105,7 @@ func TestWritePayloads(t *testing.T) {
 
 	t.Run("create includes expected fields only", func(t *testing.T) {
 		var payload map[string]any
-		srv := httptest.NewServer(jsonCaptureHandler(&payload, `{"number":1}`))
-		defer srv.Close()
+		srv := httptest.NewTestServer(t, jsonCaptureHandler(&payload, `{"number":1}`))
 
 		_, err := testClient(srv).CreatePost(context.Background(), CreatePostInput{
 			Name: "example title", Category: "example/category", BodyMD: "body",
@@ -142,7 +136,7 @@ func TestWritePayloads(t *testing.T) {
 
 	t.Run("update and body only", func(t *testing.T) {
 		var payloads []map[string]any
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		srv := httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			var payload map[string]any
 			if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
 				t.Error(err)
@@ -150,7 +144,6 @@ func TestWritePayloads(t *testing.T) {
 			payloads = append(payloads, payload)
 			_, _ = w.Write([]byte(`{"number":2}`))
 		}))
-		defer srv.Close()
 
 		client := testClient(srv)
 		if _, err := client.UpdatePost(context.Background(), UpdatePostInput{
@@ -191,8 +184,7 @@ func TestWritePayloads(t *testing.T) {
 
 	t.Run("title update omits body and tags", func(t *testing.T) {
 		var payload map[string]any
-		srv := httptest.NewServer(jsonCaptureHandler(&payload, `{"number":3}`))
-		defer srv.Close()
+		srv := httptest.NewTestServer(t, jsonCaptureHandler(&payload, `{"number":3}`))
 
 		_, err := testClient(srv).UpdatePostName(context.Background(), UpdatePostNameInput{
 			PostNumber: 3, Name: "new title", Message: "rename",
@@ -221,8 +213,7 @@ func TestWritePayloads(t *testing.T) {
 
 func TestCreatePostWIPPropagation(t *testing.T) {
 	var payload map[string]any
-	srv := httptest.NewServer(jsonCaptureHandler(&payload, `{"number":1}`))
-	defer srv.Close()
+	srv := httptest.NewTestServer(t, jsonCaptureHandler(&payload, `{"number":1}`))
 
 	client := testClient(srv)
 	for _, want := range []bool{true, false} {
@@ -239,13 +230,12 @@ func TestCreatePostWIPPropagation(t *testing.T) {
 
 func TestWriteRequestMetadata(t *testing.T) {
 	var gotMethod, gotPath, gotContentType string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotMethod = r.Method
 		gotPath = r.URL.Path
 		gotContentType = r.Header.Get("Content-Type")
 		_, _ = io.WriteString(w, `{"number":1}`)
 	}))
-	defer srv.Close()
 
 	_, err := testClient(srv).CreatePost(context.Background(), CreatePostInput{Name: "title"})
 	if err != nil {
@@ -281,7 +271,7 @@ func TestUpdateTagsRequestContract(t *testing.T) {
 		auth   string
 		body   map[string]any
 	}
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var payload map[string]any
 		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
 			t.Error(err)
@@ -299,7 +289,6 @@ func TestUpdateTagsRequestContract(t *testing.T) {
 			"tags":            payload["post"].(map[string]any)["tags"],
 		})
 	}))
-	defer srv.Close()
 
 	client := testClient(srv)
 	tests := []struct {
@@ -375,11 +364,10 @@ func TestUpdateTagsRequestContract(t *testing.T) {
 
 func TestUpdateTagsErrors(t *testing.T) {
 	t.Run("non-2xx", func(t *testing.T) {
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		srv := httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusForbidden)
 			_, _ = io.WriteString(w, `{"error":"forbidden"}`)
 		}))
-		defer srv.Close()
 
 		post, err := testClient(srv).UpdateTags(context.Background(), UpdateTagsInput{PostNumber: 100, Tags: []string{"tag-a"}})
 		if post != nil {
@@ -391,10 +379,9 @@ func TestUpdateTagsErrors(t *testing.T) {
 	})
 
 	t.Run("decode error", func(t *testing.T) {
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		srv := httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			_, _ = io.WriteString(w, "{")
 		}))
-		defer srv.Close()
 
 		post, err := testClient(srv).UpdateTags(context.Background(), UpdateTagsInput{PostNumber: 100, Tags: []string{"tag-a"}})
 		if post != nil {
