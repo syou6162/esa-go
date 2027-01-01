@@ -3,6 +3,7 @@ package esa
 import (
 	"context"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -110,9 +111,7 @@ func (c *Client) search(ctx context.Context, op string, params url.Values, first
 		return nil, fmt.Errorf("%s: build request: %s", op, redactSecrets(err.Error()))
 	}
 	query := req.URL.Query()
-	for key, values := range params {
-		query[key] = values
-	}
+	maps.Copy(query, params)
 	req.URL.RawQuery = query.Encode()
 	var wire searchResponse
 	if err := c.doAPI(req, op, httpErrorOn404, &wire); err != nil {
