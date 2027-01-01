@@ -13,6 +13,20 @@ import (
 	"testing"
 )
 
+func TestSafeURLPreservesInput(t *testing.T) {
+	const raw = "https://user:pass@example.invalid/path?key=value#section"
+	endpoint, err := url.Parse(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if safeURL(endpoint) != "https://example.invalid/path" {
+		t.Fatal("safeURL must remove user info, query and fragment")
+	}
+	if endpoint.String() != raw {
+		t.Fatal("safeURL modified the input URL")
+	}
+}
+
 func TestHTTPErrorDetailsAndRedaction(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusBadRequest)
