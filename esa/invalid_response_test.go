@@ -11,10 +11,9 @@ import (
 
 func responseClient(t *testing.T, body string) *Client {
 	t.Helper()
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, body)
 	}))
-	t.Cleanup(srv.Close)
 	return testClient(srv)
 }
 

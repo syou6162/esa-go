@@ -14,7 +14,7 @@ import (
 func TestSearchByCategory(t *testing.T) {
 	t.Run("found", func(t *testing.T) {
 		var gotMethod, gotQuery, gotAuth, gotPath, gotPerPage string
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		srv := httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			gotMethod = r.Method
 			gotQuery = r.URL.Query().Get("q")
 			gotPerPage = r.URL.Query().Get("per_page")
@@ -23,9 +23,8 @@ func TestSearchByCategory(t *testing.T) {
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"total_count":1,"posts":[{"number":42,"body_md":"hello","tags":["tag-a"]}]}`))
 		}))
-		defer srv.Close()
 
-		client := NewClient("example-team", "dummy-token", WithBaseURL(srv.URL+"/v1"), WithHTTPClient(localHTTPClient(srv)))
+		client := NewClient("example-team", "dummy-token", WithBaseURL(localTestURL+"/v1"), WithHTTPClient(localHTTPClient(srv)))
 		post, err := client.SearchByCategory(context.Background(), "example/category/2025/05/03")
 		if err != nil {
 			t.Fatalf("SearchByCategory: %v", err)
@@ -51,10 +50,9 @@ func TestSearchByCategory(t *testing.T) {
 	})
 
 	t.Run("empty result is not found", func(t *testing.T) {
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		srv := httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			_, _ = w.Write([]byte(`{"total_count":0,"posts":[]}`))
 		}))
-		defer srv.Close()
 
 		client := testClient(srv)
 		post, err := client.SearchByCategory(context.Background(), "example/category")
@@ -67,11 +65,10 @@ func TestSearchByCategory(t *testing.T) {
 	})
 
 	t.Run("non-2xx", func(t *testing.T) {
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		srv := httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusUnauthorized)
 			_, _ = io.WriteString(w, `{"error":"unauthorized"}`)
 		}))
-		defer srv.Close()
 
 		_, err := testClient(srv).SearchByCategory(context.Background(), "example/category")
 		if err == nil || !strings.Contains(err.Error(), "status 401") {
@@ -80,10 +77,9 @@ func TestSearchByCategory(t *testing.T) {
 	})
 
 	t.Run("decode error", func(t *testing.T) {
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		srv := httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			_, _ = io.WriteString(w, "{")
 		}))
-		defer srv.Close()
 
 		_, err := testClient(srv).SearchByCategory(context.Background(), "example/category")
 		if err == nil || !strings.Contains(err.Error(), "decode response") {
@@ -94,12 +90,11 @@ func TestSearchByCategory(t *testing.T) {
 
 func TestSearchPosts(t *testing.T) {
 	var gotQuery url.Values
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotQuery = r.URL.Query()
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"posts":[{"number":7,"body_md":"sample"}],"total_count":1,"page":1,"per_page":20}`))
 	}))
-	defer srv.Close()
 
 	result, err := testClient(srv).SearchPosts(context.Background(), SearchPostsInput{Query: "user:example"})
 	if err != nil {

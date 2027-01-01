@@ -28,11 +28,10 @@ func TestSafeURLPreservesInput(t *testing.T) {
 }
 
 func TestHTTPErrorDetailsAndRedaction(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusBadRequest)
 		_, _ = w.Write([]byte(`{"error":"https://upload.example.invalid/file?signature=body-secret","auth":"Bearer body-secret"}`))
 	}))
-	defer srv.Close()
 
 	_, err := testClient(srv).SearchPosts(context.Background(), SearchPostsInput{})
 	if err == nil {
@@ -53,21 +52,20 @@ func TestHTTPErrorDetailsAndRedaction(t *testing.T) {
 
 func TestTransportErrorRedactsPresignedURLAndPreservesCause(t *testing.T) {
 	var srv *httptest.Server
-	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv = httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/teams/example-team/attachments/policies" {
-			_, _ = io.WriteString(w, `{"attachment":{"endpoint":"`+srv.URL+`/upload?signature=upload-secret","url":"https://cdn.example.invalid/image"},"form":{}}`)
+			_, _ = io.WriteString(w, `{"attachment":{"endpoint":"`+localTestURL+`/upload?signature=upload-secret","url":"https://cdn.example.invalid/image"},"form":{}}`)
 			return
 		}
 		http.NotFound(w, r)
 	}))
-	defer srv.Close()
 
 	filePath := filepath.Join(t.TempDir(), "image.png")
 	if err := os.WriteFile(filePath, []byte("image-data"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	client := NewClient("example-team", "dummy-token",
-		WithBaseURL(srv.URL),
+		WithBaseURL(localTestURL),
 		WithHTTPClient(&http.Client{Transport: presignedErrorTransport{base: localHTTPClient(srv).Transport}}),
 	)
 	_, err := client.UploadFile(context.Background(), filePath)

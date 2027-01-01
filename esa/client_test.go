@@ -14,11 +14,10 @@ import (
 
 func TestHTTPErrorBodyLimit(t *testing.T) {
 	largeBody := strings.Repeat("x", 8192)
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusBadRequest)
 		_, _ = io.WriteString(w, largeBody)
 	}))
-	defer srv.Close()
 
 	_, err := testClient(srv).SearchPosts(context.Background(), SearchPostsInput{})
 	if err == nil {
@@ -36,12 +35,11 @@ func TestHTTPErrorBodyLimit(t *testing.T) {
 }
 
 func TestResponseBodyReadFailure(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)
 	}))
-	defer srv.Close()
 
-	client := NewClient("example-team", "dummy-token", WithBaseURL(srv.URL), WithHTTPClient(&http.Client{
+	client := NewClient("example-team", "dummy-token", WithBaseURL(localTestURL), WithHTTPClient(&http.Client{
 		Transport: failingBodyTransport{base: localHTTPClient(srv).Transport},
 	}))
 	_, err := client.SearchPosts(context.Background(), SearchPostsInput{})
@@ -74,13 +72,12 @@ func TestTeamNameAndOptions(t *testing.T) {
 
 func TestTeamNameIsEscapedInPath(t *testing.T) {
 	var gotEscapedPath string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotEscapedPath = r.URL.EscapedPath()
 		_, _ = w.Write([]byte(`{"posts":[],"total_count":0}`))
 	}))
-	defer srv.Close()
 
-	_, _ = NewClient("example/team", "dummy-token", WithBaseURL(srv.URL), WithHTTPClient(localHTTPClient(srv))).SearchPosts(context.Background(), SearchPostsInput{})
+	_, _ = NewClient("example/team", "dummy-token", WithBaseURL(localTestURL), WithHTTPClient(localHTTPClient(srv))).SearchPosts(context.Background(), SearchPostsInput{})
 	if !strings.Contains(gotEscapedPath, "example%2Fteam") {
 		t.Errorf("escaped path = %q", gotEscapedPath)
 	}
@@ -89,15 +86,18 @@ func TestTeamNameIsEscapedInPath(t *testing.T) {
 // A network error must not make a missing validation look like a pass.
 func noRequestClient(t *testing.T) *Client {
 	t.Helper()
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		t.Errorf("invalid input triggered %s %s", r.Method, r.URL.Path)
 	}))
-	t.Cleanup(srv.Close)
 	return testClient(srv)
 }
 
 func testClient(srv *httptest.Server) *Client {
-	return NewClient("example-team", "dummy-token", WithBaseURL(srv.URL), WithHTTPClient(localHTTPClient(srv)))
+	baseURL := srv.URL
+	if baseURL == "" {
+		baseURL = localTestURL
+	}
+	return NewClient("example-team", "dummy-token", WithBaseURL(baseURL), WithHTTPClient(localHTTPClient(srv)))
 }
 
 func jsonCaptureHandler(target *map[string]any, response string) http.Handler {

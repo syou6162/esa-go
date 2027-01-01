@@ -17,7 +17,7 @@ func TestListRevisions(t *testing.T) {
 	t.Run("success", func(t *testing.T) {
 		var gotMethod, gotPath, gotAuth string
 		var gotQuery url.Values
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		srv := httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			gotMethod = r.Method
 			gotPath = r.URL.Path
 			gotAuth = r.Header.Get("Authorization")
@@ -25,7 +25,6 @@ func TestListRevisions(t *testing.T) {
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = io.WriteString(w, `{"revisions":[{"number":5,"name":"example title","full_name":"example/category/example title","category":"example/category","tags":["tag-a"],"body_md":"body","body_html":"<p>body</p>","diff":"<div class=\"diff\"></div>","message":"append entry","created_at":"2026-08-19T14:44:09+09:00","updated_at":"2026-08-19T14:44:09+09:00","wip":false,"created_by":{"name":"Example User","screen_name":"example","icon":"https://img.example.invalid/icon.png"},"url":"https://example.esa.io/posts/42/revisions/5"}],"prev_page":null,"next_page":2,"total_count":25,"page":1,"per_page":20,"max_per_page":100}`)
 		}))
-		defer srv.Close()
 
 		result, err := testClient(srv).ListRevisions(context.Background(), ListRevisionsInput{PostNumber: 42, Page: 1, PerPage: 20})
 		if err != nil {
@@ -70,11 +69,10 @@ func TestListRevisions(t *testing.T) {
 
 	t.Run("omits pagination query when unset", func(t *testing.T) {
 		var gotRawQuery string
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		srv := httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			gotRawQuery = r.URL.RawQuery
 			_, _ = io.WriteString(w, `{"revisions":[]}`)
 		}))
-		defer srv.Close()
 
 		if _, err := testClient(srv).ListRevisions(context.Background(), ListRevisionsInput{PostNumber: 42}); err != nil {
 			t.Fatalf("ListRevisions: %v", err)
@@ -101,8 +99,7 @@ func TestListRevisions(t *testing.T) {
 	})
 
 	t.Run("404 is not found", func(t *testing.T) {
-		srv := httptest.NewServer(notFoundHandler())
-		defer srv.Close()
+		srv := httptest.NewTestServer(t, notFoundHandler())
 
 		_, err := testClient(srv).ListRevisions(context.Background(), ListRevisionsInput{PostNumber: 42})
 		if !errors.Is(err, ErrNotFound) {
@@ -111,10 +108,9 @@ func TestListRevisions(t *testing.T) {
 	})
 
 	t.Run("decode error", func(t *testing.T) {
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		srv := httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			_, _ = io.WriteString(w, "{")
 		}))
-		defer srv.Close()
 
 		_, err := testClient(srv).ListRevisions(context.Background(), ListRevisionsInput{PostNumber: 42})
 		if err == nil || !strings.Contains(err.Error(), "list revisions post 42") || !strings.Contains(err.Error(), "decode response") {
@@ -126,13 +122,12 @@ func TestListRevisions(t *testing.T) {
 func TestGetRevision(t *testing.T) {
 	t.Run("success", func(t *testing.T) {
 		var gotMethod, gotPath string
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		srv := httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			gotMethod = r.Method
 			gotPath = r.URL.Path
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = io.WriteString(w, `{"revision":{"number":3,"name":"example title","body_md":"body","message":"append entry","wip":true,"created_by":{"screen_name":"example"},"url":"https://example.esa.io/posts/42/revisions/3"}}`)
 		}))
-		defer srv.Close()
 
 		revision, err := testClient(srv).GetRevision(context.Background(), GetRevisionInput{PostNumber: 42, RevisionNumber: 3})
 		if err != nil {
@@ -161,8 +156,7 @@ func TestGetRevision(t *testing.T) {
 	})
 
 	t.Run("404 is not found", func(t *testing.T) {
-		srv := httptest.NewServer(notFoundHandler())
-		defer srv.Close()
+		srv := httptest.NewTestServer(t, notFoundHandler())
 
 		_, err := testClient(srv).GetRevision(context.Background(), GetRevisionInput{PostNumber: 42, RevisionNumber: 999})
 		if !errors.Is(err, ErrNotFound) {
@@ -171,11 +165,10 @@ func TestGetRevision(t *testing.T) {
 	})
 
 	t.Run("non-404 non-2xx", func(t *testing.T) {
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		srv := httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusInternalServerError)
 			_, _ = io.WriteString(w, `{"error":"internal"}`)
 		}))
-		defer srv.Close()
 
 		_, err := testClient(srv).GetRevision(context.Background(), GetRevisionInput{PostNumber: 42, RevisionNumber: 3})
 		if err == nil || !strings.Contains(err.Error(), "status 500") {
@@ -190,13 +183,12 @@ func TestGetRevision(t *testing.T) {
 func TestCompareRevisions(t *testing.T) {
 	t.Run("success", func(t *testing.T) {
 		var gotMethod, gotPath string
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		srv := httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			gotMethod = r.Method
 			gotPath = r.URL.Path
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = io.WriteString(w, `{"diff":{"from_revision_number":4,"to_revision_number":5,"diff_html":"<div class=\"diff\"></div>","diff_text":" body"}}`)
 		}))
-		defer srv.Close()
 
 		diff, err := testClient(srv).CompareRevisions(context.Background(), CompareRevisionsInput{
 			PostNumber: 42, FromRevisionNumber: 4, ToRevisionNumber: 5,
@@ -228,8 +220,7 @@ func TestCompareRevisions(t *testing.T) {
 	})
 
 	t.Run("404 is not found", func(t *testing.T) {
-		srv := httptest.NewServer(notFoundHandler())
-		defer srv.Close()
+		srv := httptest.NewTestServer(t, notFoundHandler())
 
 		_, err := testClient(srv).CompareRevisions(context.Background(), CompareRevisionsInput{
 			PostNumber: 42, FromRevisionNumber: 1, ToRevisionNumber: 999,
@@ -244,7 +235,7 @@ func TestRollbackRevision(t *testing.T) {
 	t.Run("success with wip and message", func(t *testing.T) {
 		var gotMethod, gotPath, gotContentType string
 		var payload map[string]any
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		srv := httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			gotMethod = r.Method
 			gotPath = r.URL.Path
 			gotContentType = r.Header.Get("Content-Type")
@@ -254,7 +245,6 @@ func TestRollbackRevision(t *testing.T) {
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = io.WriteString(w, `{"number":42,"revision_number":6,"url":"https://example.esa.io/posts/42"}`)
 		}))
-		defer srv.Close()
 
 		post, err := testClient(srv).RollbackRevision(context.Background(), RollbackRevisionInput{
 			PostNumber: 42, RevisionNumber: 4, WIP: new(true), Message: new("revert oura summary"),
@@ -282,8 +272,7 @@ func TestRollbackRevision(t *testing.T) {
 
 	t.Run("omits wip and message when unset", func(t *testing.T) {
 		var payload map[string]any
-		srv := httptest.NewServer(jsonCaptureHandler(&payload, `{"number":42,"revision_number":6}`))
-		defer srv.Close()
+		srv := httptest.NewTestServer(t, jsonCaptureHandler(&payload, `{"number":42,"revision_number":6}`))
 
 		if _, err := testClient(srv).RollbackRevision(context.Background(), RollbackRevisionInput{
 			PostNumber: 42, RevisionNumber: 4,
@@ -325,11 +314,10 @@ func TestRollbackRevision(t *testing.T) {
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
-				srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				srv := httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					w.WriteHeader(tt.status)
 					_, _ = io.WriteString(w, tt.body)
 				}))
-				defer srv.Close()
 
 				_, err := testClient(srv).RollbackRevision(context.Background(), RollbackRevisionInput{
 					PostNumber: 42, RevisionNumber: 6,

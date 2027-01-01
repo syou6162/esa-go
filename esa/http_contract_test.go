@@ -14,11 +14,10 @@ import (
 // A failed search must never instruct a caller to create a missing post,
 // even when the 404 body looks like a successful zero-result search.
 func TestHTTP404ByOperation(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNotFound)
 		_, _ = io.WriteString(w, `{"posts":[],"total_count":0}`)
 	}))
-	defer srv.Close()
 	c, ctx := testClient(srv), t.Context()
 	check := func(op string, err error, wantNotFound bool) {
 		t.Helper()
@@ -44,14 +43,13 @@ func TestHTTP404ByOperation(t *testing.T) {
 
 func TestQueryFieldsByOperation(t *testing.T) {
 	client := func(want url.Values) *Client {
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		srv := httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			got, err := url.ParseQuery(r.URL.RawQuery)
 			if err != nil || !reflect.DeepEqual(got, want) {
 				t.Errorf("%s: query = %#v, %v, want %#v", r.URL.Path, got, err, want)
 			}
 			_, _ = io.WriteString(w, `{"posts":[{"number":42,"body_md":"memo"}],"total_count":1,"revisions":[]}`)
 		}))
-		t.Cleanup(srv.Close)
 		return testClient(srv)
 	}
 	ctx := t.Context()
