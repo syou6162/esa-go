@@ -1,7 +1,6 @@
 package esa
 
 import (
-	"context"
 	"errors"
 	"io"
 	"net/http"
@@ -33,7 +32,7 @@ func TestHTTPErrorDetailsAndRedaction(t *testing.T) {
 		_, _ = w.Write([]byte(`{"error":"https://upload.example.invalid/file?signature=body-secret","auth":"Bearer body-secret"}`))
 	}))
 
-	_, err := testClient(srv).SearchPosts(context.Background(), SearchPostsInput{})
+	_, err := testClient(srv).SearchPosts(t.Context(), SearchPostsInput{})
 	if err == nil {
 		t.Fatal("SearchPosts: want error")
 	}
@@ -68,7 +67,7 @@ func TestTransportErrorRedactsPresignedURLAndPreservesCause(t *testing.T) {
 		WithBaseURL(localTestURL),
 		WithHTTPClient(&http.Client{Transport: presignedErrorTransport{base: localHTTPClient(srv).Transport}}),
 	)
-	_, err := client.UploadFile(context.Background(), filePath)
+	_, err := client.UploadFile(t.Context(), filePath)
 	if err == nil {
 		t.Fatal("UploadFile: want transport error")
 	}

@@ -1,7 +1,6 @@
 package esa
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -26,7 +25,7 @@ func TestListRevisions(t *testing.T) {
 			_, _ = io.WriteString(w, `{"revisions":[{"number":5,"name":"example title","full_name":"example/category/example title","category":"example/category","tags":["tag-a"],"body_md":"body","body_html":"<p>body</p>","diff":"<div class=\"diff\"></div>","message":"append entry","created_at":"2026-08-19T14:44:09+09:00","updated_at":"2026-08-19T14:44:09+09:00","wip":false,"created_by":{"name":"Example User","screen_name":"example","icon":"https://img.example.invalid/icon.png"},"url":"https://example.esa.io/posts/42/revisions/5"}],"prev_page":null,"next_page":2,"total_count":25,"page":1,"per_page":20,"max_per_page":100}`)
 		}))
 
-		result, err := testClient(srv).ListRevisions(context.Background(), ListRevisionsInput{PostNumber: 42, Page: 1, PerPage: 20})
+		result, err := testClient(srv).ListRevisions(t.Context(), ListRevisionsInput{PostNumber: 42, Page: 1, PerPage: 20})
 		if err != nil {
 			t.Fatalf("ListRevisions: %v", err)
 		}
@@ -74,7 +73,7 @@ func TestListRevisions(t *testing.T) {
 			_, _ = io.WriteString(w, `{"revisions":[]}`)
 		}))
 
-		if _, err := testClient(srv).ListRevisions(context.Background(), ListRevisionsInput{PostNumber: 42}); err != nil {
+		if _, err := testClient(srv).ListRevisions(t.Context(), ListRevisionsInput{PostNumber: 42}); err != nil {
 			t.Fatalf("ListRevisions: %v", err)
 		}
 		if gotRawQuery != "" {
@@ -92,7 +91,7 @@ func TestListRevisions(t *testing.T) {
 			{PostNumber: 42, PerPage: 101},
 		}
 		for _, input := range inputs {
-			if _, err := client.ListRevisions(context.Background(), input); err == nil {
+			if _, err := client.ListRevisions(t.Context(), input); err == nil {
 				t.Errorf("ListRevisions(%+v): want error", input)
 			}
 		}
@@ -101,7 +100,7 @@ func TestListRevisions(t *testing.T) {
 	t.Run("404 is not found", func(t *testing.T) {
 		srv := httptest.NewTestServer(t, notFoundHandler())
 
-		_, err := testClient(srv).ListRevisions(context.Background(), ListRevisionsInput{PostNumber: 42})
+		_, err := testClient(srv).ListRevisions(t.Context(), ListRevisionsInput{PostNumber: 42})
 		if !errors.Is(err, ErrNotFound) {
 			t.Fatalf("err = %v, want ErrNotFound", err)
 		}
@@ -112,7 +111,7 @@ func TestListRevisions(t *testing.T) {
 			_, _ = io.WriteString(w, "{")
 		}))
 
-		_, err := testClient(srv).ListRevisions(context.Background(), ListRevisionsInput{PostNumber: 42})
+		_, err := testClient(srv).ListRevisions(t.Context(), ListRevisionsInput{PostNumber: 42})
 		if err == nil || !strings.Contains(err.Error(), "list revisions post 42") || !strings.Contains(err.Error(), "decode response") {
 			t.Fatalf("err = %v", err)
 		}
@@ -129,7 +128,7 @@ func TestGetRevision(t *testing.T) {
 			_, _ = io.WriteString(w, `{"revision":{"number":3,"name":"example title","body_md":"body","message":"append entry","wip":true,"created_by":{"screen_name":"example"},"url":"https://example.esa.io/posts/42/revisions/3"}}`)
 		}))
 
-		revision, err := testClient(srv).GetRevision(context.Background(), GetRevisionInput{PostNumber: 42, RevisionNumber: 3})
+		revision, err := testClient(srv).GetRevision(t.Context(), GetRevisionInput{PostNumber: 42, RevisionNumber: 3})
 		if err != nil {
 			t.Fatalf("GetRevision: %v", err)
 		}
@@ -149,7 +148,7 @@ func TestGetRevision(t *testing.T) {
 			{PostNumber: 42, RevisionNumber: -1},
 		}
 		for _, input := range inputs {
-			if _, err := client.GetRevision(context.Background(), input); err == nil {
+			if _, err := client.GetRevision(t.Context(), input); err == nil {
 				t.Errorf("GetRevision(%+v): want error", input)
 			}
 		}
@@ -158,7 +157,7 @@ func TestGetRevision(t *testing.T) {
 	t.Run("404 is not found", func(t *testing.T) {
 		srv := httptest.NewTestServer(t, notFoundHandler())
 
-		_, err := testClient(srv).GetRevision(context.Background(), GetRevisionInput{PostNumber: 42, RevisionNumber: 999})
+		_, err := testClient(srv).GetRevision(t.Context(), GetRevisionInput{PostNumber: 42, RevisionNumber: 999})
 		if !errors.Is(err, ErrNotFound) {
 			t.Fatalf("err = %v, want ErrNotFound", err)
 		}
@@ -170,7 +169,7 @@ func TestGetRevision(t *testing.T) {
 			_, _ = io.WriteString(w, `{"error":"internal"}`)
 		}))
 
-		_, err := testClient(srv).GetRevision(context.Background(), GetRevisionInput{PostNumber: 42, RevisionNumber: 3})
+		_, err := testClient(srv).GetRevision(t.Context(), GetRevisionInput{PostNumber: 42, RevisionNumber: 3})
 		if err == nil || !strings.Contains(err.Error(), "status 500") {
 			t.Fatalf("err = %v, want status 500", err)
 		}
@@ -190,7 +189,7 @@ func TestCompareRevisions(t *testing.T) {
 			_, _ = io.WriteString(w, `{"diff":{"from_revision_number":4,"to_revision_number":5,"diff_html":"<div class=\"diff\"></div>","diff_text":" body"}}`)
 		}))
 
-		diff, err := testClient(srv).CompareRevisions(context.Background(), CompareRevisionsInput{
+		diff, err := testClient(srv).CompareRevisions(t.Context(), CompareRevisionsInput{
 			PostNumber: 42, FromRevisionNumber: 4, ToRevisionNumber: 5,
 		})
 		if err != nil {
@@ -213,7 +212,7 @@ func TestCompareRevisions(t *testing.T) {
 			{PostNumber: 42, FromRevisionNumber: 1, ToRevisionNumber: 0},
 		}
 		for _, input := range inputs {
-			if _, err := client.CompareRevisions(context.Background(), input); err == nil {
+			if _, err := client.CompareRevisions(t.Context(), input); err == nil {
 				t.Errorf("CompareRevisions(%+v): want error", input)
 			}
 		}
@@ -222,7 +221,7 @@ func TestCompareRevisions(t *testing.T) {
 	t.Run("404 is not found", func(t *testing.T) {
 		srv := httptest.NewTestServer(t, notFoundHandler())
 
-		_, err := testClient(srv).CompareRevisions(context.Background(), CompareRevisionsInput{
+		_, err := testClient(srv).CompareRevisions(t.Context(), CompareRevisionsInput{
 			PostNumber: 42, FromRevisionNumber: 1, ToRevisionNumber: 999,
 		})
 		if !errors.Is(err, ErrNotFound) {
@@ -246,7 +245,7 @@ func TestRollbackRevision(t *testing.T) {
 			_, _ = io.WriteString(w, `{"number":42,"revision_number":6,"url":"https://example.esa.io/posts/42"}`)
 		}))
 
-		post, err := testClient(srv).RollbackRevision(context.Background(), RollbackRevisionInput{
+		post, err := testClient(srv).RollbackRevision(t.Context(), RollbackRevisionInput{
 			PostNumber: 42, RevisionNumber: 4, WIP: new(true), Message: new("revert oura summary"),
 		})
 		if err != nil {
@@ -274,7 +273,7 @@ func TestRollbackRevision(t *testing.T) {
 		var payload map[string]any
 		srv := httptest.NewTestServer(t, jsonCaptureHandler(&payload, `{"number":42,"revision_number":6}`))
 
-		if _, err := testClient(srv).RollbackRevision(context.Background(), RollbackRevisionInput{
+		if _, err := testClient(srv).RollbackRevision(t.Context(), RollbackRevisionInput{
 			PostNumber: 42, RevisionNumber: 4,
 		}); err != nil {
 			t.Fatalf("RollbackRevision: %v", err)
@@ -296,7 +295,7 @@ func TestRollbackRevision(t *testing.T) {
 			{PostNumber: 42, RevisionNumber: -1},
 		}
 		for _, input := range inputs {
-			if _, err := client.RollbackRevision(context.Background(), input); err == nil {
+			if _, err := client.RollbackRevision(t.Context(), input); err == nil {
 				t.Errorf("RollbackRevision(%+v): want error", input)
 			}
 		}
@@ -319,7 +318,7 @@ func TestRollbackRevision(t *testing.T) {
 					_, _ = io.WriteString(w, tt.body)
 				}))
 
-				_, err := testClient(srv).RollbackRevision(context.Background(), RollbackRevisionInput{
+				_, err := testClient(srv).RollbackRevision(t.Context(), RollbackRevisionInput{
 					PostNumber: 42, RevisionNumber: 6,
 				})
 				if err == nil {

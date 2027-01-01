@@ -1,7 +1,6 @@
 package esa
 
 import (
-	"context"
 	"errors"
 	"io"
 	"net/http"
@@ -25,7 +24,7 @@ func TestSearchByCategory(t *testing.T) {
 		}))
 
 		client := NewClient("example-team", "dummy-token", WithBaseURL(localTestURL+"/v1"), WithHTTPClient(localHTTPClient(srv)))
-		post, err := client.SearchByCategory(context.Background(), "example/category/2025/05/03")
+		post, err := client.SearchByCategory(t.Context(), "example/category/2025/05/03")
 		if err != nil {
 			t.Fatalf("SearchByCategory: %v", err)
 		}
@@ -55,7 +54,7 @@ func TestSearchByCategory(t *testing.T) {
 		}))
 
 		client := testClient(srv)
-		post, err := client.SearchByCategory(context.Background(), "example/category")
+		post, err := client.SearchByCategory(t.Context(), "example/category")
 		if !errors.Is(err, ErrNotFound) {
 			t.Fatalf("err = %v, want ErrNotFound", err)
 		}
@@ -70,7 +69,7 @@ func TestSearchByCategory(t *testing.T) {
 			_, _ = io.WriteString(w, `{"error":"unauthorized"}`)
 		}))
 
-		_, err := testClient(srv).SearchByCategory(context.Background(), "example/category")
+		_, err := testClient(srv).SearchByCategory(t.Context(), "example/category")
 		if err == nil || !strings.Contains(err.Error(), "status 401") {
 			t.Fatalf("err = %v, want status 401", err)
 		}
@@ -81,7 +80,7 @@ func TestSearchByCategory(t *testing.T) {
 			_, _ = io.WriteString(w, "{")
 		}))
 
-		_, err := testClient(srv).SearchByCategory(context.Background(), "example/category")
+		_, err := testClient(srv).SearchByCategory(t.Context(), "example/category")
 		if err == nil || !strings.Contains(err.Error(), "decode response") {
 			t.Fatalf("err = %v, want decode response", err)
 		}
@@ -96,7 +95,7 @@ func TestSearchPosts(t *testing.T) {
 		_, _ = w.Write([]byte(`{"posts":[{"number":7,"body_md":"sample"}],"total_count":1,"page":1,"per_page":20}`))
 	}))
 
-	result, err := testClient(srv).SearchPosts(context.Background(), SearchPostsInput{Query: "user:example"})
+	result, err := testClient(srv).SearchPosts(t.Context(), SearchPostsInput{Query: "user:example"})
 	if err != nil {
 		t.Fatalf("SearchPosts: %v", err)
 	}
@@ -120,7 +119,7 @@ func TestSearchPostsValidation(t *testing.T) {
 		{PerPage: 101},
 	}
 	for _, input := range tests {
-		if _, err := client.SearchPosts(context.Background(), input); err == nil {
+		if _, err := client.SearchPosts(t.Context(), input); err == nil {
 			t.Errorf("SearchPosts(%+v): want error", input)
 		}
 	}
