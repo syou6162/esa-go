@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strings"
 )
 
 // Post represents an esa.io post.
@@ -61,11 +62,20 @@ type UpdatePostInput struct {
 	Tags       []string
 }
 
+// OriginalRevision is the common base for esa.io's three-way merge.
+// Use values from the same post before editing it.
+type OriginalRevision struct {
+	BodyMD string `json:"body_md"` // Original Markdown, which may be empty.
+	Number int    `json:"number"`  // Positive Post.RevisionNumber.
+	User   string `json:"user"`    // Non-blank Post.UpdatedBy.ScreenName.
+}
+
 // UpdatePostBodyOnlyInput holds parameters for updating only a post body.
 type UpdatePostBodyOnlyInput struct {
-	PostNumber int
-	BodyMD     string
-	Message    string
+	PostNumber       int
+	BodyMD           string
+	Message          string
+	OriginalRevision *OriginalRevision
 }
 
 // UpdatePostNameInput holds parameters for updating a post name.
@@ -120,6 +130,21 @@ func validatePostNumber(postNumber int) error {
 	return nil
 }
 
+func validateUpdatePostBodyOnlyInput(in UpdatePostBodyOnlyInput) error {
+	if err := validatePostNumber(in.PostNumber); err != nil {
+		return err
+	}
+	if rev := in.OriginalRevision; rev != nil {
+		if err := validateRevisionNumber(rev.Number); err != nil {
+			return fmt.Errorf("original_revision: %w", err)
+		}
+		if strings.TrimSpace(rev.User) == "" {
+			return fmt.Errorf("original_revision.user is required")
+		}
+	}
+	return nil
+}
+
 func validateUpdatePostNameInput(in UpdatePostNameInput) error {
 	if err := validatePostNumber(in.PostNumber); err != nil {
 		return err
@@ -161,12 +186,13 @@ func (c *Client) GetPost(ctx context.Context, postNumber int) (*Post, error) {
 // Nil omits a field. Pointers preserve explicit false, empty strings and
 // empty arrays, which the API treats differently from omitted fields.
 type postFields struct {
-	BodyMD   *string   `json:"body_md,omitempty"`
-	Category *string   `json:"category,omitempty"`
-	Message  *string   `json:"message,omitempty"`
-	Name     *string   `json:"name,omitempty"`
-	Tags     *[]string `json:"tags,omitempty"`
-	WIP      *bool     `json:"wip,omitempty"`
+	BodyMD           *string           `json:"body_md,omitempty"`
+	Category         *string           `json:"category,omitempty"`
+	Message          *string           `json:"message,omitempty"`
+	Name             *string           `json:"name,omitempty"`
+	OriginalRevision *OriginalRevision `json:"original_revision,omitempty"`
+	Tags             *[]string         `json:"tags,omitempty"`
+	WIP              *bool             `json:"wip,omitempty"`
 }
 
 func (c *Client) writePost(ctx context.Context, method, endpoint, op string, fields postFields) (*Post, error) {
@@ -209,14 +235,17 @@ func (c *Client) UpdatePost(ctx context.Context, in UpdatePostInput) (*Post, err
 	})
 }
 
-// UpdatePostBodyOnly updates only the body and message; it does not send tags.
+// UpdatePostBodyOnly updates the body and message without sending tags.
+// By default the last write wins. Setting OriginalRevision requests a three-way
+// merge on esa.io. A revision mismatch does not prevent the write. Check
+// Post.Overlapped for conflicts in the saved result.
 func (c *Client) UpdatePostBodyOnly(ctx context.Context, in UpdatePostBodyOnlyInput) (*Post, error) {
-	if err := validatePostNumber(in.PostNumber); err != nil {
+	if err := validateUpdatePostBodyOnlyInput(in); err != nil {
 		return nil, fmt.Errorf("esa.io update post %d body only: invalid input: %w", in.PostNumber, err)
 	}
 	op := fmt.Sprintf("esa.io update post %d body only", in.PostNumber)
 	return c.writePost(ctx, http.MethodPatch, c.postURL(in.PostNumber), op, postFields{
-		BodyMD: &in.BodyMD, Message: &in.Message,
+		BodyMD: &in.BodyMD, Message: &in.Message, OriginalRevision: in.OriginalRevision,
 	})
 }
 

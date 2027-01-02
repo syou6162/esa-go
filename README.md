@@ -18,6 +18,23 @@ esa.io の REST client とラクガキ帳（scratchpad）のロジック、記�
 
 `GetPost`、`SearchByCategory`、`SearchPosts` とリビジョンの取得では、`body_md` が空文字列の記事を読み取れます。フィールドの欠落や `null` は既存の本文を消さないようにエラーにします。書き込み後に通信が切れた場合や応答が壊れている場合、サーバー側ではすでに変更が反映されている可能性があります。再送前に記事の状態を確認してください。
 
+`UpdatePostBodyOnly` は既定では後から送った本文で上書きします。[esa.io の 3-way merge](https://docs.esa.io/posts/102#original_revisionについて) を使うには、編集前に取得した同じ記事の値を `OriginalRevision` に指定します。元の本文は空文字列でも構いません。リビジョン番号は正の整数、最終更新者は空でない `screen_name` が必要です。
+
+```go
+updated, err := client.UpdatePostBodyOnly(ctx, esa.UpdatePostBodyOnlyInput{
+    PostNumber: post.Number,
+    BodyMD:     newBody,
+    Message:    "本文を更新",
+    OriginalRevision: &esa.OriginalRevision{
+        BodyMD: post.BodyMD,
+        Number: post.RevisionNumber,
+        User:   post.UpdatedBy.ScreenName,
+    },
+})
+```
+
+このマージは、版が異なると書き込みを拒否する操作（CAS）ではありません。競合した内容も保存されることがあります。`err == nil` でも `updated.Overlapped` が `true` なら、保存後の本文 `updated.BodyMD` を確認してください。
+
 ## Revision API について（beta）
 
 `esa.Client` の `ListRevisions` / `GetRevision` / `CompareRevisions` / `RollbackRevision` が叩く esa.io の Revision API は beta 公開で、[公式の API ドキュメント](https://docs.esa.io/posts/102) には未記載です。一次情報は [esa-ruby の README](https://github.com/esaio/esa-ruby) と [esa-mcp-server #338](https://github.com/esaio/esa-mcp-server/pull/338) の API 定義で、仕様は予告なく変わる可能性があります。
