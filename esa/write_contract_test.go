@@ -113,3 +113,54 @@ func TestPostWriteFieldPresence(t *testing.T) {
 		})
 	})
 }
+
+func TestUpdatePostBodyOnlyOriginalRevision(t *testing.T) {
+	for _, tc := range []struct {
+		name, before, response string
+		overlapped             bool
+	}{
+		{"merged", "  変更前\r\n", `{"number":42,"body_md":"保存結果","overlapped":false}`, false},
+		{"conflict with empty original body", "", `{"number":42,"body_md":"保存結果","overlapped":true}`, true},
+		{"omitted overlapped", "変更前", `{"number":42,"body_md":"保存結果"}`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var payload map[string]any
+			srv := httptest.NewTestServer(t, jsonCaptureHandler(&payload, tc.response))
+
+			post, err := testClient(srv).UpdatePostBodyOnly(t.Context(), UpdatePostBodyOnlyInput{
+				PostNumber: 42, BodyMD: "変更後", Message: "修正",
+				OriginalRevision: &OriginalRevision{BodyMD: tc.before, Number: 5, User: "editor"},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := map[string]any{"post": map[string]any{
+				"body_md": "変更後", "message": "修正",
+				"original_revision": map[string]any{"body_md": tc.before, "number": float64(5), "user": "editor"},
+			}}
+			if !reflect.DeepEqual(payload, want) {
+				t.Errorf("request body = %#v, want %#v", payload, want)
+			}
+			if post.Overlapped != tc.overlapped || post.BodyMD != "保存結果" {
+				t.Errorf("post = %#v, want server body and overlapped=%t", post, tc.overlapped)
+			}
+		})
+	}
+}
+
+func TestUpdatePostBodyOnlyRejectsIncompleteOriginalRevision(t *testing.T) {
+	client := noRequestClient(t)
+	for _, rev := range []OriginalRevision{
+		{Number: 0, User: "editor"},
+		{Number: -1, User: "editor"},
+		{Number: 5},
+		{Number: 5, User: "  "},
+	} {
+		_, err := client.UpdatePostBodyOnly(t.Context(), UpdatePostBodyOnlyInput{
+			PostNumber: 42, BodyMD: "変更後", OriginalRevision: &rev,
+		})
+		if err == nil {
+			t.Errorf("accepted incomplete original revision %+v", rev)
+		}
+	}
+}
